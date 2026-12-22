@@ -361,6 +361,18 @@ object Engine {
         return null
     }
 
+    /** The session (if any) that blocks private / incognito tabs in [browserPkg] right now. */
+    fun privateBrowsingHit(data: AppData, browserPkg: String, now: Long): BlockHit? {
+        for (s in data.sessions) {
+            val p = data.profile(s.profileId) ?: continue
+            if (!p.blockPrivateBrowsing || s.onBreak) continue
+            if (s.tempPackage == browserPkg && now < s.tempUntil) continue
+            if (s.endsAt != null && now >= s.endsAt) continue
+            return BlockHit(p, s)
+        }
+        return null
+    }
+
     fun strictActive(data: AppData): Boolean =
         data.sessions.any { s -> data.profile(s.profileId)?.strictMode == true }
 
@@ -395,7 +407,9 @@ object Engine {
     fun validate(p: Profile): List<String> {
         val problems = mutableListOf<String>()
         if (p.name.isBlank()) problems += "Give the profile a name"
-        if (!p.allowMode && p.apps.isEmpty() && p.domains.isEmpty()) problems += "Pick at least one app or website to block"
+        if (!p.allowMode && p.apps.isEmpty() && p.domains.isEmpty() && !p.blockPrivateBrowsing) {
+            problems += "Pick at least one app or website to block"
+        }
         val needed = p.unlockMethod.needsKeyType
         if (needed.isNotEmpty() && p.keys.none { it.type in needed }) {
             problems += when (p.unlockMethod) {
@@ -428,12 +442,15 @@ object Engine {
      */
     fun lockedEditProblem(saved: Profile, edited: Profile): String? {
         val domains = edited.domains.mapNotNull { normalizeDomain(it) }.distinct()
-        val onlyBlocksChanged = saved.copy(name = edited.name, apps = edited.apps, domains = domains) ==
+        val onlyBlocksChanged = saved.copy(
+            name = edited.name, apps = edited.apps, domains = domains, blockPrivateBrowsing = edited.blockPrivateBrowsing,
+        ) ==
             edited.copy(domains = domains, scheduleSuppressedUntil = saved.scheduleSuppressedUntil, createdAt = saved.createdAt)
         val stricterApps = if (saved.allowMode) saved.apps.containsAll(edited.apps) else edited.apps.containsAll(saved.apps)
         return when {
             edited.name.isBlank() -> "Give the profile a name"
-            !onlyBlocksChanged || !stricterApps || !domains.containsAll(saved.domains) ->
+            !onlyBlocksChanged || !stricterApps || !domains.containsAll(saved.domains) ||
+                (saved.blockPrivateBrowsing && !edited.blockPrivateBrowsing) ->
                 "${saved.name} is on, so you can only add apps and websites to it"
             else -> null
         }
@@ -452,6 +469,7 @@ object Engine {
                 name = profile.name.trim(),
                 apps = profile.apps,
                 domains = profile.domains.mapNotNull { normalizeDomain(it) }.distinct(),
+                blockPrivateBrowsing = profile.blockPrivateBrowsing,
             )
             val profiles = data.profiles.map { if (it.id == profile.id) added else it }
             return Outcome(data.copy(profiles = profiles), true, "Saved · ${added.name} stays on")

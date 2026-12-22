@@ -166,7 +166,13 @@ private fun urgeStats(data: AppData, profileId: String?, target: String?, now: L
 @Composable
 private fun targetLabel(target: String): String {
     val context = LocalContext.current
-    return remember(target) { if (Urges.isWeb(target)) Urges.domainOf(target) else AppCatalog.label(context, target) }
+    return remember(target) {
+        when {
+            target == Urges.PRIVATE_TARGET -> "Private tabs"
+            Urges.isWeb(target) -> Urges.domainOf(target)
+            else -> AppCatalog.label(context, target)
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -364,8 +370,10 @@ private fun TargetRowView(row: TargetRow, onClick: () -> Unit) {
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (Urges.isWeb(row.target)) {
-            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { Text("🌐", fontSize = 24.sp) }
+        if (Urges.isWeb(row.target) || row.target == Urges.PRIVATE_TARGET) {
+            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                Text(if (Urges.isWeb(row.target)) "🌐" else "🕶️", fontSize = 24.sp)
+            }
         } else {
             AppIcon(row.target, 36.dp)
         }

@@ -54,12 +54,14 @@ class BlockerService : AccessibilityService() {
         super.onServiceConnected()
         Repository.init(applicationContext)
         running = true
+        instance = this
         handler.removeCallbacks(ticker)
         handler.post(ticker)
     }
 
     override fun onDestroy() {
         running = false
+        if (instance === this) instance = null
         handler.removeCallbacks(ticker)
         super.onDestroy()
     }
@@ -91,6 +93,7 @@ class BlockerService : AccessibilityService() {
         val data = Repository.state.value
         Notifications.sync(this, data)
         if (data.sessions.isEmpty()) return
+        checkPrivateTabs()
         // Re-check the foreground app so breaks / temporary opens that run out take effect
         // even if the user never switches apps.
         val pkg = try {
@@ -132,6 +135,10 @@ class BlockerService : AccessibilityService() {
         }
         val urlBars = BROWSER_URL_BARS[pkg] ?: return noteAllowed(pkg)
         if (pkg == redirectPkg && now < redirectUntil) return // already redirecting this tab
+        if (Engine.privateBrowsingHit(data, pkg, now) != null && showsPrivateTab(pkg)) {
+            handlePrivateTabs(pkg, onScreen = true)
+            return
+        }
         val host = readBrowserUrl(urlBars) ?: return noteAllowed(pkg)
         val domainHit = Engine.domainHit(data, host, pkg, now)
             ?: return noteAllowed(Engine.normalizeDomain(host)?.let(Urges::webTarget) ?: pkg)
@@ -210,13 +217,74 @@ class BlockerService : AccessibilityService() {
         lastTarget = target
     }
 
-    private fun block(pkg: String, profileId: String, domain: String?) {
+    private fun block(pkg: String, profileId: String, domain: String?, privateTabs: Boolean = false) {
         val now = System.currentTimeMillis()
         if (pkg == lastBlockPkg && now - lastBlockAt < 1000) return
         lastBlockPkg = pkg
         lastBlockAt = now
         performGlobalAction(GLOBAL_ACTION_HOME)
-        startActivity(BlockActivity.intent(this, pkg, profileId, domain))
+        startActivity(BlockActivity.intent(this, pkg, profileId, domain, privateTabs = privateTabs))
+    }
+
+    // ---------------------------------------------------------------- private tabs
+
+    private val privateClosedAt = HashMap<String, Long>()
+
+    /** Called by [PrivateTabsListener] when a browser posts its "close private tabs" notification. */
+    fun onPrivateTabs(pkg: String) {
+        handler.post { handlePrivateTabs(pkg, onScreen = false) }
+    }
+
+    /** Closes private tabs that are open while a profile blocks them (e.g. it just started). */
+    fun checkPrivateTabs() {
+        handler.post {
+            val data = Repository.state.value
+            if (data.sessions.isEmpty()) return@post
+            PrivateTabsListener.browsersWithPrivateTabs().forEach { handlePrivateTabs(it, onScreen = false) }
+        }
+    }
+
+    /**
+     * Private tabs are open in [pkg] ([onScreen]: one is in front right now). If a profile blocks
+     * private browsing, presses the browser's "close private tabs" notification; if the user was
+     * in the browser, counts an urge and shows the block screen.
+     */
+    private fun handlePrivateTabs(pkg: String, onScreen: Boolean) {
+        val data = Repository.state.value
+        val now = System.currentTimeMillis()
+        val hit = Engine.privateBrowsingHit(data, pkg, now) ?: return
+        if (now - (privateClosedAt[pkg] ?: 0L) < PRIVATE_RETRY_MS) return
+        val closed = PrivateTabsListener.closePrivateTabs(pkg)
+        if (closed) privateClosedAt[pkg] = now
+        val inFront = onScreen || currentPkg == pkg
+        Log.d(TAG, "Private tabs in $pkg (in front: $inFront, closed: $closed)")
+        if (!inFront || (!closed && !onScreen)) return
+        noteBlocked(hit.profile.id, Urges.PRIVATE_TARGET)
+        if (closed) {
+            handler.postDelayed({
+                startActivity(BlockActivity.intent(this, pkg, hit.profile.id, null, returnToApp = true, privateTabs = true))
+            }, 500)
+        } else {
+            block(pkg, hit.profile.id, null, privateTabs = true)
+        }
+    }
+
+    /** Whether a private / incognito new-tab page (Chromium) or private tab counter (Firefox) is showing. */
+    private fun showsPrivateTab(pkg: String): Boolean {
+        val root = try {
+            rootInActiveWindow
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        return try {
+            listOf("new_tab_incognito_container", "new_tab_incognito_icon").any { id ->
+                root.findAccessibilityNodeInfosByViewId("$pkg:id/$id").isNotEmpty()
+            } || root.findAccessibilityNodeInfosByText("Private Tabs Open").any {
+                it.contentDescription?.toString()?.startsWith("Private Tabs Open") == true
+            }
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun readBrowserUrl(viewIds: List<String>): String? {
@@ -272,6 +340,7 @@ class BlockerService : AccessibilityService() {
         private const val CONTENT_THROTTLE_MS = 700L
         private const val REDIRECT_WINDOW_MS = 2_500L
         private const val BLANK_PAGE = "about:blank"
+        private const val PRIVATE_RETRY_MS = 3_000L
 
         /** Chromium-based browsers open their native new tab page for chrome://newtab. */
         private val CHROMIUM_BROWSERS = setOf(
@@ -284,6 +353,10 @@ class BlockerService : AccessibilityService() {
 
         @Volatile
         var running = false
+            private set
+
+        @Volatile
+        var instance: BlockerService? = null
             private set
 
         /** Address-bar view ids of popular browsers, for website blocking. */

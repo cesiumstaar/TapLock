@@ -49,6 +49,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,6 +70,8 @@ import app.taplock.data.TimeWindow
 import app.taplock.data.UnlockKey
 import app.taplock.data.UnlockMethod
 import app.taplock.nfc.NfcHelper
+import app.taplock.service.PrivateTabsListener
+import kotlinx.coroutines.delay
 import app.taplock.ui.KeySlot
 import app.taplock.ui.Nav
 import app.taplock.ui.Route
@@ -144,6 +147,14 @@ fun ProfileEditScreen(nav: Nav, isNew: Boolean, data: AppData) {
                 DomainEditor(draft.domains, fixed = if (locked) saved?.domains.orEmpty().toSet() else emptySet()) { list ->
                     update { it.copy(domains = list) }
                 }
+                SwitchRow(
+                    "Private browsing",
+                    "Closes incognito and private tabs in Chrome, Brave, Edge, Vivaldi and Firefox while this profile is on.",
+                    draft.blockPrivateBrowsing,
+                    // While on, it can be switched on but not off.
+                    enabled = !(locked && saved?.blockPrivateBrowsing == true),
+                ) { on -> update { it.copy(blockPrivateBrowsing = on) } }
+                if (draft.blockPrivateBrowsing) NotificationAccessHint()
             }
 
             if (!locked) {
@@ -288,6 +299,34 @@ fun ProfileEditScreen(nav: Nav, isNew: Boolean, data: AppData) {
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/** Shown while "Private browsing" is on but TapLock can't see the browsers' private-tab notifications. */
+@Composable
+private fun NotificationAccessHint() {
+    val context = LocalContext.current
+    val granted by produceState(PrivateTabsListener.isEnabled(context)) {
+        while (true) {
+            value = PrivateTabsListener.isEnabled(context)
+            delay(1000)
+        }
+    }
+    if (granted) return
+    Card(
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "Allow notification access so TapLock can close private tabs for you. It only looks for the " +
+                    "browsers' \"close private tabs\" notification and never reads or stores anything else. " +
+                    "Without it, only the private new-tab page is blocked.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+            )
+            Button(onClick = { PrivateTabsListener.openSettings(context) }) { Text("Allow notification access") }
+        }
     }
 }
 

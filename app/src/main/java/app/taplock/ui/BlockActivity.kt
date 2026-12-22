@@ -72,6 +72,9 @@ class BlockActivity : ComponentActivity() {
     /** True for website blocks: leaving the block screen goes back to the browser. */
     private var returnToApp by mutableStateOf(false)
 
+    /** True when private / incognito tabs were blocked rather than an app or website. */
+    private var privateTabs by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -110,6 +113,7 @@ class BlockActivity : ComponentActivity() {
         profileId = intent.getStringExtra(EXTRA_PROFILE).orEmpty()
         domain = intent.getStringExtra(EXTRA_DOMAIN)
         returnToApp = intent.getBooleanExtra(EXTRA_RETURN, false)
+        privateTabs = intent.getBooleanExtra(EXTRA_PRIVATE, false)
     }
 
     /** Back to the browser (its blocked tab was already blanked) or to the home screen. */
@@ -148,10 +152,9 @@ class BlockActivity : ComponentActivity() {
             if (!stillBlocked) { if (returnToApp) finish() else reopenTarget() }
         }
         val label = remember(pkg) { AppCatalog.label(this, pkg) }
-        val what = domain ?: label
-        val urgesToday = Urges.count(
-            data, Urges.day(now, ZoneId.systemDefault()), profileId, domain?.let(Urges::webTarget) ?: pkg,
-        )
+        val what = if (privateTabs) "Private tabs" else domain ?: label
+        val urgeTarget = if (privateTabs) Urges.PRIVATE_TARGET else domain?.let(Urges::webTarget) ?: pkg
+        val urgesToday = Urges.count(data, Urges.day(now, ZoneId.systemDefault()), profileId, urgeTarget)
 
         val scheme = MaterialTheme.colorScheme
         Box(
@@ -186,7 +189,7 @@ class BlockActivity : ComponentActivity() {
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "$what is blocked",
+                        if (privateTabs) "Private tabs are blocked" else "$what is blocked",
                         style = MaterialTheme.typography.headlineMedium,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.semantics { heading() },
@@ -219,6 +222,15 @@ class BlockActivity : ComponentActivity() {
                                     .clip(CircleShape)
                                     .background(scheme.secondaryContainer)
                                     .padding(horizontal = 14.dp, vertical = 6.dp),
+                            )
+                        }
+                        if (privateTabs) {
+                            Text(
+                                if (returnToApp) "TapLock closed them. Your normal tabs are still there."
+                                else "Close them from $label's notification (\"Close all private tabs\"), then $label works again.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
                             )
                         }
                         if (profile.unlockMethod == UnlockMethod.NFC || profile.unlockMethod == UnlockMethod.NFC_OR_QR) {
@@ -280,7 +292,13 @@ class BlockActivity : ComponentActivity() {
                             .fillMaxWidth()
                             .heightIn(min = 52.dp),
                     ) {
-                        Text(if (returnToApp) "Back to $label" else "Close $what")
+                        Text(
+                            when {
+                                returnToApp -> "Back to $label"
+                                privateTabs -> "Go to home screen"
+                                else -> "Close $what"
+                            },
+                        )
                     }
                 }
             }
@@ -292,13 +310,22 @@ class BlockActivity : ComponentActivity() {
         private const val EXTRA_PROFILE = "profile"
         private const val EXTRA_DOMAIN = "domain"
         private const val EXTRA_RETURN = "return_to_app"
+        private const val EXTRA_PRIVATE = "private_tabs"
 
-        fun intent(context: Context, pkg: String, profileId: String, domain: String?, returnToApp: Boolean = false): Intent =
+        fun intent(
+            context: Context,
+            pkg: String,
+            profileId: String,
+            domain: String?,
+            returnToApp: Boolean = false,
+            privateTabs: Boolean = false,
+        ): Intent =
             Intent(context, BlockActivity::class.java)
                 .putExtra(EXTRA_PKG, pkg)
                 .putExtra(EXTRA_PROFILE, profileId)
                 .putExtra(EXTRA_DOMAIN, domain)
                 .putExtra(EXTRA_RETURN, returnToApp)
+                .putExtra(EXTRA_PRIVATE, privateTabs)
                 .addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
                         Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS or Intent.FLAG_ACTIVITY_NO_ANIMATION,

@@ -311,6 +311,25 @@ class EngineTest {
     }
 
     @Test
+    fun privateBrowsingBlockFollowsTheSession() {
+        val chrome = "com.android.chrome"
+        val p = profile(UnlockMethod.MANUAL) { copy(apps = emptySet(), blockPrivateBrowsing = true, breakAllowanceMinutes = 10) }
+        assertTrue(Engine.validate(p).isEmpty()) // blocking private tabs alone is enough
+        var d = data(p)
+        assertNull(Engine.privateBrowsingHit(d, chrome, at(21, 9)))
+        d = Engine.startSession(d, "p1", at(21, 9), zone, StartSource.MANUAL, null).data
+        assertNotNull(Engine.privateBrowsingHit(d, chrome, at(21, 9, 1)))
+        // Not during a break.
+        val onBreak = Engine.startBreak(d, "p1", at(21, 9, 2)).data
+        assertNull(Engine.privateBrowsingHit(onBreak, chrome, at(21, 9, 3)))
+        // While on, it can be switched on (stricter) but not off.
+        assertFalse(Engine.saveProfile(d, p.copy(blockPrivateBrowsing = false), at(21, 9, 4), zone).ok)
+        val off = data(profile(UnlockMethod.MANUAL))
+        val running = Engine.startSession(off, "p1", at(21, 9), zone, StartSource.MANUAL, null).data
+        assertTrue(Engine.saveProfile(running, profile(UnlockMethod.MANUAL).copy(blockPrivateBrowsing = true), at(21, 9, 4), zone).ok)
+    }
+
+    @Test
     fun randomNfcIdsAreRejected() {
         assertTrue(Engine.isRandomNfcUid("0803BB5E")) // bank/transit card style random ID
         assertFalse(Engine.isRandomNfcUid("04A1B2C3D4E580")) // NTAG 7-byte UID

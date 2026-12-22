@@ -83,6 +83,7 @@ import app.taplock.data.StartSource
 import app.taplock.data.UnlockMethod
 import app.taplock.nfc.NfcHelper
 import app.taplock.service.BlockerService
+import app.taplock.service.PrivateTabsListener
 import app.taplock.ui.Nav
 import app.taplock.ui.Route
 import app.taplock.ui.ScanPurpose
@@ -161,6 +162,16 @@ fun HomeScreen(data: AppData, now: Long, accessibilityOn: Boolean, nav: Nav) {
                         body = "Allow notifications so TapLock can show what's blocked and how long is left.",
                         action = "Allow",
                     ) { notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                }
+            }
+            if (data.profiles.any { it.blockPrivateBrowsing } && !PrivateTabsListener.isEnabled(context)) {
+                item {
+                    NoticeCard(
+                        icon = Icons.Filled.Notifications,
+                        title = "Close private tabs automatically",
+                        body = "Allow notification access so TapLock can close incognito tabs while a profile blocks them.",
+                        action = "Allow",
+                    ) { PrivateTabsListener.openSettings(context) }
                 }
             }
             if (nfcOff) {

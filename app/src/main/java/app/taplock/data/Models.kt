@@ -72,6 +72,8 @@ data class Profile(
     val allowMode: Boolean = false,
     /** Website domains blocked in supported browsers, e.g. "youtube.com". */
     val domains: List<String> = emptyList(),
+    /** Close incognito / private tabs in supported browsers while this profile is on. */
+    val blockPrivateBrowsing: Boolean = false,
     val unlockMethod: UnlockMethod = UnlockMethod.MANUAL,
     val keys: List<UnlockKey> = emptyList(),
     /**

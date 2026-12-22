@@ -38,6 +38,9 @@ object Urges {
         }
     }
 
+    /** Target used for blocked private / incognito tabs. */
+    const val PRIVATE_TARGET = "private:tabs"
+
     fun webTarget(domain: String) = "web:$domain"
     fun isWeb(target: String) = target.startsWith("web:")
     fun domainOf(target: String) = target.removePrefix("web:")
@@ -85,7 +88,7 @@ object Urges {
             if (p.allowMode) {
                 data.urges.filter { it.date == date.toString() && it.profileId == p.id }.map { it.target }.distinct().size
             } else {
-                p.apps.size + p.domains.size
+                p.apps.size + p.domains.size + if (p.blockPrivateBrowsing) 1 else 0
             }
         }.coerceAtLeast(1)
     }

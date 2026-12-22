@@ -17,7 +17,7 @@ sealed interface Route {
     data object PickApps : Route
     data class Scan(val purpose: ScanPurpose) : Route
     data class ShowQr(val value: String, val title: String) : Route
-    data object History : Route
+    data object Insights : Route
     data object Emergency : Route
 }
 

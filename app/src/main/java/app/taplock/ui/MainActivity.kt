@@ -39,7 +39,7 @@ import app.taplock.nfc.NfcHelper
 import app.taplock.service.BlockerService
 import app.taplock.ui.screens.AppPickerScreen
 import app.taplock.ui.screens.EmergencyScreen
-import app.taplock.ui.screens.HistoryScreen
+import app.taplock.ui.screens.InsightsScreen
 import app.taplock.ui.screens.HomeScreen
 import app.taplock.ui.screens.ProfileEditScreen
 import app.taplock.ui.screens.QrScreen
@@ -145,7 +145,7 @@ private fun TapLockRoot() {
             Route.PickApps -> AppPickerScreen(nav)
             is Route.Scan -> ScanScreen(nav, route.purpose)
             is Route.ShowQr -> QrScreen(nav, route.value, route.title)
-            Route.History -> HistoryScreen(nav, data, now)
+            Route.Insights -> InsightsScreen(nav, data, now)
             Route.Emergency -> EmergencyScreen(nav, data)
         }
         SnackbarHost(

@@ -96,8 +96,8 @@ fun HomeScreen(data: AppData, now: Long, accessibilityOn: Boolean, nav: Nav) {
             TopAppBar(
                 title = { Text("TapLock", fontWeight = FontWeight.Bold) },
                 actions = {
-                    IconButton(onClick = { nav.push(Route.History) }) {
-                        Icon(Icons.AutoMirrored.Filled.List, contentDescription = "History")
+                    IconButton(onClick = { nav.push(Route.Insights) }) {
+                        Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Insights")
                     }
                     IconButton(onClick = { nav.push(Route.Emergency) }) {
                         Icon(Icons.Filled.Warning, contentDescription = "Emergency unblock")

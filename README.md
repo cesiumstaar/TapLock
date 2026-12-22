@@ -21,9 +21,10 @@ No account, no ads, no tracking. Everything stays on the phone.
 | **Unlock window** | Optional: your tag/code only works during set hours. Outside them the block holds |
 | **Breaks** | A break allowance per session, used all at once or split up |
 | **Temporary opens** | e.g. open a blocked app 3 × 5 minutes per session |
+| **Block notice** | The block screen fades in over the app right away, with a short silent "TapLock blocked Instagram" pop-up, so a block never looks like a crash |
 | **Strict mode** | While a session runs, the Settings screens that could turn TapLock off or uninstall it are blocked |
 | **Emergency unblock** | 3 per period (1–8 weeks) for when you lose the tag |
-| **Urge tracker** | Counts every blocked attempt to open an app or site, per app, profile and day. Daily tiers by urges per app (👑 Unbothered, 🔒 Locked In, 👀 Lowkey Tempted, 🫠 Slipping, 😩 Down Bad, 💀 Cooked), streaks, a 7-day chart, a 6-week trend and this week vs last |
+| **Urge tracker** | Counts every blocked attempt to open an app or site, per app, profile and day. Daily tiers by total urges (👑 Unbothered 0, 🔒 Locked In 1–5, 👀 Lowkey Tempted 6–10, 🫠 Slipping 11–20, 😩 Down Bad 21–50, 💀 Cooked 51+; the ranges can be changed in Settings), streaks, a 7-day chart, a 6-week trend and this week vs last |
 | **Focus history** | Focus time today and over 7 days, plus your streak and past sessions |
 | **Look** | Calm palette, System/Light/Dark theme, swipeable Home · Stats · Settings tabs |
 

@@ -5,6 +5,7 @@ import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -23,7 +24,6 @@ import app.taplock.core.StrictGuard
 import app.taplock.core.Urges
 import app.taplock.data.Repository
 import app.taplock.ui.BlockActivity
-import app.taplock.ui.MainActivity
 
 /**
  * Watches which app is in the foreground (via Android's Accessibility API) and covers
@@ -85,8 +85,10 @@ class BlockerService : AccessibilityService() {
                 if (!isGuardedSystemScreen(pkg)) {
                     settingsScreen = null
                 } else {
+                    // Only a real activity changes the screen; dialogs and pane changes keep it.
                     val cls = event.className?.toString()
-                    if (cls == null || !StrictGuard.isOverlay(cls)) settingsScreen = cls
+                    if (cls != null && isActivity(pkg, cls)) settingsScreen = cls
+                    Log.d(TAG, "Settings window $cls (screen: $settingsScreen)")
                 }
                 currentPkg = pkg
                 evaluate(pkg)
@@ -136,6 +138,7 @@ class BlockerService : AccessibilityService() {
                 settingsScreen,
                 notificationAccessOn = PrivateTabsListener.isEnabled(this),
                 justGranted = now - PrivateTabsListener.connectedAt < JUST_GRANTED_MS,
+                justOpenedAccessPage = now - PrivateTabsListener.openedSettingsAt < JUST_OPENED_MS,
             )
             if (verdict != StrictGuard.Verdict.GUARD) Log.d(TAG, "Strict mode lets $settingsScreen through: $verdict")
             if (verdict == StrictGuard.Verdict.ALLOW) return
@@ -143,10 +146,8 @@ class BlockerService : AccessibilityService() {
                 if (now - lastGrantedReturn > JUST_GRANTED_MS) {
                     lastGrantedReturn = now
                     Toast.makeText(this, R.string.notification_access_granted_toast, Toast.LENGTH_SHORT).show()
-                    startActivity(
-                        Intent(this, MainActivity::class.java)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
-                    )
+                    // The page was opened on top of TapLock, so Back lands there.
+                    performGlobalAction(GLOBAL_ACTION_BACK)
                 }
                 return
             }
@@ -388,6 +389,19 @@ class BlockerService : AccessibilityService() {
         return false
     }
 
+    private val activityClasses = HashMap<String, Boolean>()
+
+    /** Whether [cls] is an activity of [pkg] (window events also name dialogs and views). */
+    private fun isActivity(pkg: String, cls: String): Boolean = activityClasses.getOrPut("$pkg/$cls") {
+        try {
+            packageManager.getActivityInfo(ComponentName(pkg, cls), 0)
+            true
+        } catch (_: PackageManager.NameNotFoundException) {
+            // Packages TapLock can't see (e.g. the permission pop-up's) fall back to the name.
+            cls.endsWith("Activity") && !cls.startsWith("android.")
+        }
+    }
+
     private fun isGuardedSystemScreen(pkg: String) =
         pkg == "com.android.settings" || pkg.endsWith(".settings") || pkg.contains("packageinstaller") ||
             pkg == "com.miui.securitycenter" || pkg.contains("permissioncontroller")
@@ -405,6 +419,7 @@ class BlockerService : AccessibilityService() {
         private const val PRIVATE_RETRY_MS = 3_000L
         private const val BLOCK_SCREEN_CHECK_MS = 800L
         private const val JUST_GRANTED_MS = 15_000L
+        private const val JUST_OPENED_MS = 5_000L
 
         /** Chromium-based browsers open their native new tab page for chrome://newtab. */
         private val CHROMIUM_BROWSERS = setOf(

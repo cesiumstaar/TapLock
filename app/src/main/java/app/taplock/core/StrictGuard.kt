@@ -22,20 +22,20 @@ object StrictGuard {
     private const val NOTIFICATION_ACCESS_PAGE = "NotificationAccessDetailsActivity"
 
     /**
-     * Window class names of dialogs and pop-ups. They keep the verdict of the screen under them,
-     * so "Allow notification access?" on the access page is fine, while a dialog on any other
-     * page stays guarded.
-     */
-    fun isOverlay(windowClass: String): Boolean =
-        windowClass.startsWith("android.widget.") || windowClass.startsWith("android.view.") ||
-            windowClass.contains("Dialog") || windowClass.contains("Popup")
-
-    /**
-     * [screen] is the class of the settings screen in front (null if unknown, which is guarded).
+     * [screen] is the activity class of the settings screen in front; dialogs and other windows
+     * keep the screen under them, so "Allow notification access?" on the access page is fine
+     * while a dialog on any other page stays guarded. Null means it isn't known yet: that's
+     * guarded, except right after TapLock itself opened the access page ([justOpenedAccessPage]),
+     * while Android hasn't said which screen is in front yet.
      * [justGranted] means notification access was turned on in the last few seconds.
      */
-    fun verdict(screen: String?, notificationAccessOn: Boolean, justGranted: Boolean): Verdict = when {
-        screen == null -> Verdict.GUARD
+    fun verdict(
+        screen: String?,
+        notificationAccessOn: Boolean,
+        justGranted: Boolean,
+        justOpenedAccessPage: Boolean = false,
+    ): Verdict = when {
+        screen == null -> if (justOpenedAccessPage && !notificationAccessOn) Verdict.ALLOW else Verdict.GUARD
         screen.endsWith(PERMISSION_POPUP) -> Verdict.ALLOW
         screen.endsWith(NOTIFICATION_ACCESS_PAGE) -> when {
             !notificationAccessOn -> Verdict.ALLOW

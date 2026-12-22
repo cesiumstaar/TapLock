@@ -2,8 +2,6 @@ package app.taplock.core
 
 import app.taplock.core.StrictGuard.Verdict
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StrictGuardTest {
@@ -37,11 +35,13 @@ class StrictGuardTest {
     }
 
     @Test
-    fun dialogsKeepTheScreenUnderThem() {
-        assertTrue(StrictGuard.isOverlay("android.app.AlertDialog"))
-        assertTrue(StrictGuard.isOverlay("androidx.appcompat.app.AlertDialog"))
-        assertTrue(StrictGuard.isOverlay("android.widget.FrameLayout"))
-        assertFalse(StrictGuard.isOverlay(accessPage))
-        assertFalse(StrictGuard.isOverlay("com.android.settings.SubSettings"))
+    fun unknownScreenWaitsOnlyRightAfterTapLockOpenedTheAccessPage() {
+        assertEquals(Verdict.ALLOW, StrictGuard.verdict(null, notificationAccessOn = false, justGranted = false, justOpenedAccessPage = true))
+        assertEquals(Verdict.GUARD, StrictGuard.verdict(null, notificationAccessOn = true, justGranted = false, justOpenedAccessPage = true))
+        // A known screen is judged as itself, even right after opening the access page.
+        assertEquals(
+            Verdict.GUARD,
+            StrictGuard.verdict("com.android.settings.SubSettings", notificationAccessOn = false, justGranted = false, justOpenedAccessPage = true),
+        )
     }
 }

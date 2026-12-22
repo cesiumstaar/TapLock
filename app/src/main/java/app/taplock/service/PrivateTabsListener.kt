@@ -1,9 +1,11 @@
 package app.taplock.service
 
+import android.app.Activity
 import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -17,6 +19,12 @@ import androidx.core.app.NotificationManagerCompat
  * Firefox show while private tabs are open, so TapLock can close them while a profile blocks
  * private browsing. It looks only at those browsers' notifications and stores nothing.
  */
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 class PrivateTabsListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
@@ -43,6 +51,11 @@ class PrivateTabsListener : NotificationListenerService() {
         /** When notification access last connected (e.g. the user just turned it on). */
         @Volatile
         var connectedAt = 0L
+            private set
+
+        /** When TapLock last opened its notification-access page in Settings. */
+        @Volatile
+        var openedSettingsAt = 0L
             private set
 
         /** Chromium browsers post this notification (tag "incognito_tabs_open", channel "incognito"). */
@@ -105,10 +118,15 @@ class PrivateTabsListener : NotificationListenerService() {
             } else {
                 Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
             }
+            // From an activity, open it in TapLock's own task: Back returns to TapLock, and no
+            // older Settings pages (which strict mode guards) sit underneath it.
+            val activity = context.findActivity()
+            val flags = if (activity == null) Intent.FLAG_ACTIVITY_NEW_TASK else 0
+            openedSettingsAt = System.currentTimeMillis()
             try {
-                context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                (activity ?: context).startActivity(intent.addFlags(flags))
             } catch (e: Exception) {
-                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                (activity ?: context).startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(flags))
             }
         }
     }

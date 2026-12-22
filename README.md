@@ -10,7 +10,7 @@ No account, no ads, no tracking. Everything stays on the phone.
 |---|---|
 | **Profiles** | Sets of apps (and websites) to block, e.g. Work, Study, Bedtime |
 | **Allow mode** | Block *everything* except a few apps (phone, keyboard, launcher and Settings always work) |
-| **Website blocking** | Chrome, Firefox, Edge, Brave, Samsung Internet, Opera, DuckDuckGo, Vivaldi. Subdomains included |
+| **Website blocking** | Chrome, Firefox, Edge, Brave, Samsung Internet, Opera, DuckDuckGo, Vivaldi. Subdomains included. The blocked tab is sent to the new tab page (a blank page in Firefox, Samsung Internet, Opera and DuckDuckGo), so the browser stays usable |
 | **Unlock methods** | NFC tag · QR code/barcode · either one · Stop button · no early unlock |
 | **NFC tags** | Pair any tag (NTAG213/215/216 etc.). TapLock can write its link to the tag so tapping it works even when the app is closed |
 | **QR codes** | Generate a code in the app and print it, or pair any existing QR code/barcode. Codes also work from the phone's own camera app |
@@ -21,7 +21,8 @@ No account, no ads, no tracking. Everything stays on the phone.
 | **Temporary opens** | e.g. open a blocked app 3 × 5 minutes per session |
 | **Strict mode** | While a session runs, the Settings screens that could turn TapLock off or uninstall it are blocked |
 | **Emergency unblock** | 3 per period (1–8 weeks) for when you lose the tag |
-| **History** | Focus time today and over 7 days, plus your streak and past sessions |
+| **Urge tracker** | Counts every blocked attempt to open an app or site, per app, profile and day. Daily tiers by urges per app (👑 Unbothered, 🔒 Locked In, 👀 Lowkey Tempted, 🫠 Slipping, 😩 Down Bad, 💀 Cooked), streaks, a 7-day chart, a 6-week trend and this week vs last |
+| **Focus history** | Focus time today and over 7 days, plus your streak and past sessions |
 
 You can't edit or delete a profile while it's running.
 

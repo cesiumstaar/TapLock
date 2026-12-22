@@ -1,6 +1,7 @@
 package app.taplock.ui
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -17,15 +18,16 @@ sealed interface Route {
     data object PickApps : Route
     data class Scan(val purpose: ScanPurpose) : Route
     data class ShowQr(val value: String, val title: String) : Route
-    data object Insights : Route
     data object Emergency : Route
-    data object Settings : Route
 }
 
 /** A tiny back stack. The profile being edited lives in [draft] so sub-screens can change it. */
 class Nav {
     val stack = mutableStateListOf<Route>(Route.Home)
     var draft by mutableStateOf<Profile?>(null)
+
+    /** Selected bottom tab on the main screen (0 Home, 1 Stats, 2 Settings). */
+    var tab by mutableIntStateOf(0)
 
     val current: Route get() = stack.last()
 

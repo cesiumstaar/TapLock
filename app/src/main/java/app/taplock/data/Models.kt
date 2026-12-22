@@ -135,6 +135,10 @@ data class AppSettings(
     val theme: ThemeMode = ThemeMode.SYSTEM,
     /** Android 12+: take the app's colours from the wallpaper instead of TapLock's palette. */
     val wallpaperColors: Boolean = false,
+    /** Optional details about the user. They never leave the phone. */
+    val userName: String = "",
+    val userPhone: String = "",
+    val userEmail: String = "",
 )
 
 /** How many times [target] (an app package, or "web:<domain>") was blocked by a profile on [date]. */

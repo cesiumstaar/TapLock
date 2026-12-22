@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,6 +39,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -59,7 +61,6 @@ import app.taplock.core.AppCatalog
 import app.taplock.core.Urges
 import app.taplock.data.AppData
 import app.taplock.data.EndReason
-import app.taplock.ui.Nav
 import app.taplock.util.Fmt
 import java.time.Instant
 import java.time.LocalDate
@@ -72,10 +73,16 @@ private val TABS = listOf("Urges", "Focus")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun InsightsScreen(nav: Nav, data: AppData, now: Long) {
+fun InsightsScreen(data: AppData, now: Long) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Insights") }, navigationIcon = { BackButton { nav.pop() } }) },
+        topBar = {
+            TopAppBar(
+                title = { Text("Stats", style = MaterialTheme.typography.headlineSmall) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            )
+        },
+        contentWindowInsets = WindowInsets(0),
     ) { padding ->
         Column(
             Modifier

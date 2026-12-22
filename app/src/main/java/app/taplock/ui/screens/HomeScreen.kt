@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,7 +35,6 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -115,7 +115,8 @@ fun HomeScreen(data: AppData, now: Long, accessibilityOn: Boolean, nav: Nav) {
             TopAppBar(
                 title = {
                     Column {
-                        Text("TapLock", style = MaterialTheme.typography.headlineSmall)
+                        val name = data.settings.userName.substringBefore(' ')
+                        Text(if (name.isBlank()) "TapLock" else "Hi, $name", style = MaterialTheme.typography.headlineSmall)
                         Text(
                             when (active.size) {
                                 0 -> "Nothing is blocked right now"
@@ -128,19 +129,14 @@ fun HomeScreen(data: AppData, now: Long, accessibilityOn: Boolean, nav: Nav) {
                     }
                 },
                 actions = {
-                    IconButton(onClick = { nav.push(Route.Insights) }) {
-                        Icon(ImageVector.vectorResource(R.drawable.ic_insights), contentDescription = "Insights")
-                    }
                     IconButton(onClick = { nav.push(Route.Emergency) }) {
                         Icon(Icons.Filled.Warning, contentDescription = "Emergency unblock")
-                    }
-                    IconButton(onClick = { nav.push(Route.Settings) }) {
-                        Icon(Icons.Filled.Settings, contentDescription = "Settings")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
+        contentWindowInsets = WindowInsets(0),
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { nav.newProfile() },

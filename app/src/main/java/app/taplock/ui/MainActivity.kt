@@ -39,9 +39,7 @@ import app.taplock.nfc.NfcHelper
 import app.taplock.service.BlockerService
 import app.taplock.ui.screens.AppPickerScreen
 import app.taplock.ui.screens.EmergencyScreen
-import app.taplock.ui.screens.InsightsScreen
-import app.taplock.ui.screens.SettingsScreen
-import app.taplock.ui.screens.HomeScreen
+import app.taplock.ui.screens.MainTabs
 import app.taplock.ui.screens.ProfileEditScreen
 import app.taplock.ui.screens.QrScreen
 import app.taplock.ui.screens.ScanScreen
@@ -142,14 +140,12 @@ private fun TapLockRoot() {
 
     Box(Modifier.fillMaxSize()) {
         when (val route = nav.current) {
-            Route.Home -> HomeScreen(data, now, accessibilityOn, nav)
+            Route.Home -> MainTabs(data, now, accessibilityOn, nav)
             is Route.Edit -> ProfileEditScreen(nav, route.isNew, data)
             Route.PickApps -> AppPickerScreen(nav, data)
             is Route.Scan -> ScanScreen(nav, route.purpose)
             is Route.ShowQr -> QrScreen(nav, route.value, route.title)
-            Route.Insights -> InsightsScreen(nav, data, now)
             Route.Emergency -> EmergencyScreen(nav, data)
-            Route.Settings -> SettingsScreen(nav, data)
         }
         SnackbarHost(
             snackbar,

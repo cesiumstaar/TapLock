@@ -62,6 +62,12 @@ object Actions {
         Repository.update { it.copy(settings = it.settings.copy(wallpaperColors = on)) }
     }
 
+    fun setUserDetails(name: String, phone: String, email: String) {
+        Repository.update {
+            it.copy(settings = it.settings.copy(userName = name.trim(), userPhone = phone.trim(), userEmail = email.trim()))
+        }
+    }
+
     /** Counts one blocked attempt to open [target] (a package, or "web:<domain>"). */
     fun recordUrge(profileId: String, target: String) {
         Repository.update { Urges.record(it, profileId, target, now(), zone()) }

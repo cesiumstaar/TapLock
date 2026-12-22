@@ -14,27 +14,42 @@ object Urges {
     private const val KEEP_DAYS = 400L
     private const val STREAK_LOOKBACK_DAYS = 366
 
-    data class Tier(val level: Int, val name: String, val emoji: String, val description: String)
+    data class Tier(val level: Int, val name: String, val emoji: String)
 
     val TIERS = listOf(
-        Tier(0, "Unbothered", "👑", "Zero urges"),
-        Tier(1, "Locked In", "🔒", "Under 1 urge per app"),
-        Tier(2, "Lowkey Tempted", "👀", "1–2 urges per app"),
-        Tier(3, "Slipping", "🫠", "2–4 urges per app"),
-        Tier(4, "Down Bad", "😩", "4–10 urges per app"),
-        Tier(5, "Cooked", "💀", "10+ urges per app"),
+        Tier(0, "Unbothered", "👑"),
+        Tier(1, "Locked In", "🔒"),
+        Tier(2, "Lowkey Tempted", "👀"),
+        Tier(3, "Slipping", "🫠"),
+        Tier(4, "Down Bad", "😩"),
+        Tier(5, "Cooked", "💀"),
     )
 
-    /** Tier for [urges] spread over [items] apps/websites (urges per item: 0, <1, <2, <4, <10, 10+). */
-    fun tierFor(urges: Int, items: Int): Tier {
+    /** Default upper limits of tiers 1–4: 0 / 1–5 / 6–10 / 11–20 / 21–50 / 51+. */
+    val DEFAULT_LIMITS = listOf(5, 10, 20, 50)
+
+    /** Valid limits are 4 increasing numbers starting at 1 or more. */
+    fun validLimits(limits: List<Int>): Boolean =
+        limits.size == 4 && limits[0] >= 1 && limits.zipWithNext().all { (a, b) -> b > a }
+
+    private fun safe(limits: List<Int>) = if (validLimits(limits)) limits else DEFAULT_LIMITS
+
+    /** Tier for a day's total [urges], using the user's [limits]. */
+    fun tierFor(urges: Int, limits: List<Int> = DEFAULT_LIMITS): Tier {
         if (urges <= 0) return TIERS[0]
-        val perItem = urges.toDouble() / items.coerceAtLeast(1)
-        return when {
-            perItem < 1 -> TIERS[1]
-            perItem < 2 -> TIERS[2]
-            perItem < 4 -> TIERS[3]
-            perItem < 10 -> TIERS[4]
-            else -> TIERS[5]
+        val l = safe(limits)
+        val i = l.indexOfFirst { urges <= it }
+        return if (i == -1) TIERS[5] else TIERS[i + 1]
+    }
+
+    /** "0 urges", "1–5 urges", ..., "51+ urges" for [level] with [limits]. */
+    fun describe(level: Int, limits: List<Int> = DEFAULT_LIMITS): String {
+        val l = safe(limits)
+        return when (level) {
+            0 -> "0 urges"
+            1 -> "1–${l[0]} urges"
+            5 -> "${l[3] + 1}+ urges"
+            else -> "${l[level - 2] + 1}–${l[level - 1]} urges"
         }
     }
 
@@ -94,7 +109,7 @@ object Urges {
     }
 
     fun tier(data: AppData, date: LocalDate, profileId: String?, target: String?): Tier =
-        tierFor(count(data, date, profileId, target), items(data, date, profileId, target))
+        tierFor(count(data, date, profileId, target), data.settings.tierLimits)
 
     /** Whether the profile (or any profile, if null) was on at some point during [date]. */
     fun activeOn(data: AppData, date: LocalDate, profileId: String?, now: Long, zone: ZoneId): Boolean {

@@ -1,7 +1,27 @@
 package app.taplock.ui.screens
 
 import android.os.Build
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import app.taplock.core.Urges
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -106,6 +126,8 @@ fun SettingsScreen(nav: Nav, data: AppData) {
                 }
             }
 
+            UrgeTiersCard(data)
+
             SectionCard(
                 "Universal override keys",
                 "Like every profile's override key at once: scan one to turn off or change any profile for " +
@@ -205,6 +227,128 @@ private fun YouCard(data: AppData) {
             modifier = Modifier.fillMaxWidth(),
         )
     }
+}
+
+/** Tier ranges, folded away until the user opens it. */
+@Composable
+private fun UrgeTiersCard(data: AppData) {
+    val saved = data.settings.tierLimits.takeIf { Urges.validLimits(it) } ?: Urges.DEFAULT_LIMITS
+    var open by rememberSaveable { mutableStateOf(false) }
+    val chevron by animateFloatAsState(if (open) 180f else 0f, label = "chevron")
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(Modifier.animateContentSize()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(onClickLabel = if (open) "Hide tier ranges" else "Change tier ranges") { open = !open }
+                    .padding(20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconBadge(ImageVector.vectorResource(R.drawable.ic_insights), size = 32.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Urge tiers", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+                    Text(
+                        "0 · " + (1..5).joinToString(" · ") { Urges.describe(it, saved).removeSuffix(" urges") } + " urges a day",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, modifier = Modifier.rotate(chevron))
+            }
+            if (open) TierLimitsEditor(saved)
+        }
+    }
+}
+
+@Composable
+private fun TierLimitsEditor(saved: List<Int>) {
+    val focus = LocalFocusManager.current
+    var fields by remember(saved) { mutableStateOf(saved.map { it.toString() }) }
+    val parsed = fields.map { it.trim().toIntOrNull() }
+    val limits = parsed.filterNotNull().takeIf { it.size == 4 }
+    val valid = limits != null && Urges.validLimits(limits) && limits.last() <= 9999
+    Column(
+        Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            "Your tier is based on how many times you tried to open something blocked today. " +
+                "Set the most urges each tier allows.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val shown = if (valid) limits!! else saved
+        Urges.TIERS.forEach { t ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(10.dp).clip(CircleShape).background(tierColor(t.level)))
+                Spacer(Modifier.width(12.dp))
+                Text("${t.emoji}  ${t.name}", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                if (t.level in 1..4) {
+                    val i = t.level - 1
+                    val bad = parsed[i] == null || (valid.not() && !fieldOk(parsed, i))
+                    OutlinedTextField(
+                        value = fields[i],
+                        onValueChange = { v -> fields = fields.toMutableList().also { it[i] = v.filter(Char::isDigit).take(4) } },
+                        prefix = { Text("up to ") },
+                        singleLine = true,
+                        isError = bad,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = if (i < 3) ImeAction.Next else ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+                        modifier = Modifier
+                            .width(132.dp)
+                            .semantics { contentDescription = "Most urges for ${t.name}" },
+                    )
+                } else {
+                    Text(
+                        Urges.describe(t.level, shown),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        if (!valid) {
+            Text(
+                "Each number has to be bigger than the one above it, starting at 1.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+            if (saved != Urges.DEFAULT_LIMITS || fields != Urges.DEFAULT_LIMITS.map { it.toString() }) {
+                TextButton(onClick = {
+                    fields = Urges.DEFAULT_LIMITS.map { it.toString() }
+                    Actions.setTierLimits(Urges.DEFAULT_LIMITS)
+                    focus.clearFocus()
+                    UiEvents.post("Tier ranges reset")
+                }) { Text("Reset to default") }
+            }
+            Button(
+                enabled = valid && limits != saved,
+                onClick = {
+                    Actions.setTierLimits(limits!!)
+                    focus.clearFocus()
+                    UiEvents.post("Tier ranges saved")
+                },
+            ) { Text("Save") }
+        }
+    }
+}
+
+/** Whether field [i] is in order with the ones around it. */
+private fun fieldOk(values: List<Int?>, i: Int): Boolean {
+    val v = values[i] ?: return false
+    val before = values.getOrNull(i - 1)
+    val after = values.getOrNull(i + 1)
+    return v >= 1 && (before == null || v > before) && (after == null || v < after)
 }
 
 @Composable

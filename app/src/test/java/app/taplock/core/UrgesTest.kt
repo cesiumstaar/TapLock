@@ -27,13 +27,19 @@ class UrgesTest {
     private fun ranOn(day: Int) = SessionRecord("p1", "Social", at(day, 9), at(day, 17), EndReason.TIMER)
 
     @Test
-    fun tiersFollowUrgesPerApp() {
-        // A profile with 10 apps: 0 / <10 / 10–20 / 20–40 / 40–100 / 100+.
-        val levels = listOf(0, 1, 9, 10, 19, 20, 39, 40, 99, 100, 500).map { Urges.tierFor(it, 10).level }
+    fun tiersFollowTotalUrges() {
+        // 0 / 1–5 / 6–10 / 11–20 / 21–50 / 51+
+        val levels = listOf(0, 1, 5, 6, 10, 11, 20, 21, 50, 51, 500).map { Urges.tierFor(it).level }
         assertEquals(listOf(0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5), levels)
-        // A single app: 0 is Unbothered, 1 urge is already "Lowkey Tempted".
-        assertEquals(listOf(0, 2, 3, 4, 5), listOf(0, 1, 2, 4, 10).map { Urges.tierFor(it, 1).level })
         assertEquals(Urges.TIERS.indices.toList(), Urges.TIERS.map { it.level })
+        assertEquals(listOf("0 urges", "1–5 urges", "6–10 urges", "11–20 urges", "21–50 urges", "51+ urges"), (0..5).map { Urges.describe(it) })
+
+        // Custom limits: 0 / 1–2 / 3–4 / 5–8 / 9–15 / 16+.
+        val mine = listOf(2, 4, 8, 15)
+        assertEquals(listOf(1, 2, 3, 4, 5), listOf(2, 3, 8, 15, 16).map { Urges.tierFor(it, mine).level })
+        assertEquals("16+ urges", Urges.describe(5, mine))
+        // Nonsense limits fall back to the defaults.
+        assertEquals(1, Urges.tierFor(5, listOf(10, 5, 20, 50)).level)
     }
 
     @Test
@@ -80,22 +86,22 @@ class UrgesTest {
 
     @Test
     fun streaksSkipDaysTheProfileWasOff() {
-        // Ran Mon 21, Sun 20, Fri 18 with no urges; off on Sat 19; 5 urges on Thu 17.
+        // Ran Mon 21, Sun 20, Fri 18 with no urges; off on Sat 19; 8 urges on Thu 17.
         var d = AppData(profiles = listOf(social), history = listOf(ranOn(21), ranOn(20), ranOn(18)))
-        repeat(5) { d = Urges.record(d, "p1", "com.instagram.android", at(17, 10), zone) }
+        repeat(8) { d = Urges.record(d, "p1", "com.instagram.android", at(17, 10), zone) }
         val now = at(21, 20)
 
         assertEquals(3, Urges.streak(d, "p1", null, maxLevel = 0, now, zone))
         assertEquals(3, Urges.streak(d, "p1", null, maxLevel = 1, now, zone))
 
-        // One urge on Sunday (0.5 per app) ends the Unbothered streak but not the Locked In one.
+        // One urge on Sunday ends the Unbothered streak but not the Locked In one.
         d = Urges.record(d, "p1", "com.instagram.android", at(20, 15), zone)
         assertEquals(1, Urges.streak(d, "p1", null, maxLevel = 0, now, zone))
         assertEquals(3, Urges.streak(d, "p1", null, maxLevel = 1, now, zone))
         assertEquals(Urges.TIERS[1], Urges.tier(d, date(20), "p1", null))
 
         // A bad day today resets everything.
-        repeat(4) { d = Urges.record(d, "p1", "com.zhiliaoapp.musically", at(21, 19), zone) }
+        repeat(6) { d = Urges.record(d, "p1", "com.zhiliaoapp.musically", at(21, 19), zone) }
         assertEquals(0, Urges.streak(d, "p1", null, maxLevel = 1, now, zone))
     }
 

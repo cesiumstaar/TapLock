@@ -104,7 +104,7 @@ fun InsightsScreen(data: AppData, now: Long) {
 
 private val GOOD = Color(0xFF4E9A6B)
 
-private fun tierColor(level: Int): Color = when (level) {
+internal fun tierColor(level: Int): Color = when (level) {
     0 -> Color(0xFFD4A020) // gold
     1 -> Color(0xFF4E9A6B)
     2 -> Color(0xFF9A9A3C)
@@ -269,7 +269,7 @@ private fun UrgesTab(data: AppData, now: Long) {
                 }
             }
         }
-        item { TierLadder(stats.tier.level) }
+        item { TierLadder(stats.tier.level, data.settings.tierLimits) }
     }
 }
 
@@ -410,8 +410,8 @@ private fun TargetRowView(row: TargetRow, onClick: () -> Unit) {
 }
 
 @Composable
-private fun TierLadder(current: Int) {
-    SectionCard("Tiers", "Based on today's urges per app & site in the profile.") {
+private fun TierLadder(current: Int, limits: List<Int>) {
+    SectionCard("Tiers", "Based on today's total urges. You can change the ranges in Settings.") {
         Urges.TIERS.forEach { t ->
             val isCurrent = t.level == current
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -431,7 +431,7 @@ private fun TierLadder(current: Int) {
                         .weight(1f),
                 )
                 Text(
-                    if (isCurrent) "you, today" else t.description,
+                    if (isCurrent) "you, today" else Urges.describe(t.level, limits),
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
                     color = if (isCurrent) tierColor(t.level) else MaterialTheme.colorScheme.onSurfaceVariant,

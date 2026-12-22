@@ -65,6 +65,10 @@ object Actions {
 
     fun setMasterKeys(keys: List<UnlockKey>) = perform { Engine.setMasterKeys(it, keys, now()) }
 
+    fun setTierLimits(limits: List<Int>) {
+        Repository.update { it.copy(settings = it.settings.copy(tierLimits = limits)) }
+    }
+
     fun setTheme(mode: ThemeMode) {
         Repository.update { it.copy(settings = it.settings.copy(theme = mode)) }
     }

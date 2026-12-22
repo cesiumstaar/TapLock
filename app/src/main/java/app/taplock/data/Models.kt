@@ -146,6 +146,8 @@ data class AppSettings(
     val userName: String = "",
     val userPhone: String = "",
     val userEmail: String = "",
+    /** Upper urge counts for tiers 1–4 (tier 0 is zero urges, tier 5 is anything above the last). */
+    val tierLimits: List<Int> = listOf(5, 10, 20, 50),
     /** Universal override keys: they work like every profile's override keys. */
     val masterKeys: List<UnlockKey> = emptyList(),
 )

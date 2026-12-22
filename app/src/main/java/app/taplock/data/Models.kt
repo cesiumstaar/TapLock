@@ -127,6 +127,15 @@ data class SessionRecord(
     val breakMs: Long = 0,
 )
 
+/** How many times [target] (an app package, or "web:<domain>") was blocked by a profile on [date]. */
+@Serializable
+data class UrgeCount(
+    val date: String, // ISO yyyy-MM-dd, local time
+    val profileId: String,
+    val target: String,
+    val count: Int,
+)
+
 @Serializable
 data class EmergencyState(
     val remaining: Int = 3,
@@ -140,6 +149,7 @@ data class AppData(
     val sessions: List<Session> = emptyList(),
     val history: List<SessionRecord> = emptyList(),
     val emergency: EmergencyState = EmergencyState(),
+    val urges: List<UrgeCount> = emptyList(),
 ) {
     fun profile(id: String): Profile? = profiles.firstOrNull { it.id == id }
     fun session(profileId: String): Session? = sessions.firstOrNull { it.profileId == profileId }

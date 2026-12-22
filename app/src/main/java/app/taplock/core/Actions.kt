@@ -52,4 +52,9 @@ object Actions {
     fun saveProfile(profile: Profile) = perform { Engine.saveProfile(it, profile, now(), zone()) }
 
     fun deleteProfile(profileId: String) = perform { Engine.deleteProfile(it, profileId) }
+
+    /** Counts one blocked attempt to open [target] (a package, or "web:<domain>"). */
+    fun recordUrge(profileId: String, target: String) {
+        Repository.update { Urges.record(it, profileId, target, now(), zone()) }
+    }
 }

@@ -15,7 +15,8 @@ import java.util.UUID
 data class Outcome(val data: AppData, val ok: Boolean, val message: String)
 
 /** The profile + session responsible for blocking something right now. */
-data class BlockHit(val profile: Profile, val session: Session)
+/** [domain] is the profile's blocked-website entry that matched, for website hits. */
+data class BlockHit(val profile: Profile, val session: Session, val domain: String? = null)
 
 /**
  * All TapLock rules as pure functions of (state, time). No Android dependencies,
@@ -281,7 +282,8 @@ object Engine {
             if (s.onBreak) continue
             if (s.tempPackage == browserPkg && now < s.tempUntil) continue
             if (s.endsAt != null && now >= s.endsAt) continue
-            if (p.domains.any { d -> h == d || h.endsWith(".$d") }) return BlockHit(p, s)
+            val match = p.domains.firstOrNull { d -> h == d || h.endsWith(".$d") }
+            if (match != null) return BlockHit(p, s, match)
         }
         return null
     }

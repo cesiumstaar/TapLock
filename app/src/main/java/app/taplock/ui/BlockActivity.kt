@@ -42,6 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.taplock.core.Actions
 import app.taplock.core.AppCatalog
 import app.taplock.core.Engine
+import app.taplock.core.Urges
 import app.taplock.data.Repository
 import app.taplock.data.UnlockMethod
 import app.taplock.nfc.NfcBus
@@ -50,6 +51,7 @@ import app.taplock.ui.screens.AppIcon
 import app.taplock.ui.theme.TapLockTheme
 import app.taplock.util.Fmt
 import kotlinx.coroutines.delay
+import java.time.ZoneId
 
 /** Full-screen cover shown over a blocked app or website. */
 class BlockActivity : ComponentActivity() {
@@ -136,6 +138,9 @@ class BlockActivity : ComponentActivity() {
         }
         val label = remember(pkg) { AppCatalog.label(this, pkg) }
         val what = domain ?: label
+        val urgesToday = Urges.count(
+            data, Urges.day(now, ZoneId.systemDefault()), profileId, domain?.let(Urges::webTarget) ?: pkg,
+        )
 
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(
@@ -151,6 +156,13 @@ class BlockActivity : ComponentActivity() {
                 Text("$what is blocked", style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
                 if (profile != null && session != null) {
                     Text("by ${profile.name}", style = MaterialTheme.typography.titleMedium)
+                    if (urgesToday > 0) {
+                        Text(
+                            "Urge #$urgesToday for $what today",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     Text(
                         when {
                             session.endsAt != null -> "${Fmt.countdown(session.endsAt - now)} left"

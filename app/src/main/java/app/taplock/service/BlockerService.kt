@@ -17,6 +17,7 @@ import app.taplock.R
 import app.taplock.core.Actions
 import app.taplock.core.AppCatalog
 import app.taplock.core.Engine
+import app.taplock.core.Urges
 import app.taplock.data.Repository
 import app.taplock.ui.BlockActivity
 
@@ -34,6 +35,13 @@ class BlockerService : AccessibilityService() {
     private var lastContentCheck = 0L
     private var redirectPkg: String? = null
     private var redirectUntil = 0L
+
+    /**
+     * What was in front at the last check: a package, or "web:<domain>" in a browser. A block only
+     * counts as an urge when the user switched or navigated to the target, not when something
+     * they were already allowed into (a break, a temporary open) ran out or a schedule started.
+     */
+    private var lastTarget: String? = null
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -95,9 +103,15 @@ class BlockerService : AccessibilityService() {
     }
 
     private fun evaluate(pkg: String) {
-        if (pkg == packageName) return
+        if (pkg == packageName) {
+            lastTarget = pkg
+            return
+        }
         val data = Repository.state.value
-        if (data.sessions.isEmpty()) return
+        if (data.sessions.isEmpty()) {
+            if (!isTransient(pkg)) lastTarget = pkg
+            return
+        }
         val now = System.currentTimeMillis()
 
         if (Engine.strictActive(data) && isGuardedSystemScreen(pkg) && windowMentionsTapLock()) {
@@ -112,14 +126,17 @@ class BlockerService : AccessibilityService() {
 
         val hit = Engine.blockingHit(data, pkg, now, AppCatalog.essentials(this))
         if (hit != null) {
+            noteBlocked(hit.profile.id, pkg)
             block(pkg, hit.profile.id, null)
             return
         }
-        val urlBars = BROWSER_URL_BARS[pkg] ?: return
+        val urlBars = BROWSER_URL_BARS[pkg] ?: return noteAllowed(pkg)
         if (pkg == redirectPkg && now < redirectUntil) return // already redirecting this tab
-        val host = readBrowserUrl(urlBars) ?: return
-        val domainHit = Engine.domainHit(data, host, pkg, now) ?: return
-        val domain = Engine.normalizeDomain(host)
+        val host = readBrowserUrl(urlBars) ?: return noteAllowed(pkg)
+        val domainHit = Engine.domainHit(data, host, pkg, now)
+            ?: return noteAllowed(Engine.normalizeDomain(host)?.let(Urges::webTarget) ?: pkg)
+        val domain = domainHit.domain ?: Engine.normalizeDomain(host)
+        noteBlocked(domainHit.profile.id, domain?.let(Urges::webTarget) ?: pkg)
         if (!redirectBlockedTab(pkg, urlBars, domainHit.profile.id, domain)) {
             block(pkg, domainHit.profile.id, domain)
         }
@@ -182,6 +199,15 @@ class BlockerService : AccessibilityService() {
             redirectUntil = 0
             block(pkg, profileId, domain)
         }
+    }
+
+    private fun noteAllowed(target: String) {
+        if (!isTransient(target)) lastTarget = target // the shade or a keyboard doesn't count as switching
+    }
+
+    private fun noteBlocked(profileId: String, target: String) {
+        if (target != lastTarget) Actions.recordUrge(profileId, target)
+        lastTarget = target
     }
 
     private fun block(pkg: String, profileId: String, domain: String?) {

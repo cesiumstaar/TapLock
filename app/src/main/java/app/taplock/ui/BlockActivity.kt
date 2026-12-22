@@ -56,6 +56,8 @@ class BlockActivity : ComponentActivity() {
     private var pkg by mutableStateOf("")
     private var profileId by mutableStateOf("")
     private var domain by mutableStateOf<String?>(null)
+    /** True for website blocks: leaving the block screen goes back to the browser. */
+    private var returnToApp by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -63,7 +65,7 @@ class BlockActivity : ComponentActivity() {
         Repository.init(applicationContext)
         read(intent)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() = goHome()
+            override fun handleOnBackPressed() = leave()
         })
         setContent {
             TapLockTheme(darkTheme = true) {
@@ -94,6 +96,12 @@ class BlockActivity : ComponentActivity() {
         pkg = intent.getStringExtra(EXTRA_PKG).orEmpty()
         profileId = intent.getStringExtra(EXTRA_PROFILE).orEmpty()
         domain = intent.getStringExtra(EXTRA_DOMAIN)
+        returnToApp = intent.getBooleanExtra(EXTRA_RETURN, false)
+    }
+
+    /** Back to the browser (its blocked tab was already blanked) or to the home screen. */
+    private fun leave() {
+        if (returnToApp) finish() else goHome()
     }
 
     private fun goHome() {
@@ -124,7 +132,7 @@ class BlockActivity : ComponentActivity() {
         val stillBlocked = profile != null && session != null && !session.onBreak &&
             !(session.tempPackage == pkg && now < session.tempUntil)
         LaunchedEffect(stillBlocked) {
-            if (!stillBlocked) reopenTarget()
+            if (!stillBlocked) { if (returnToApp) finish() else reopenTarget() }
         }
         val label = remember(pkg) { AppCatalog.label(this, pkg) }
         val what = domain ?: label
@@ -185,7 +193,9 @@ class BlockActivity : ComponentActivity() {
                         ) { Text("Unlock in TapLock") }
                     }
                 }
-                Button(onClick = { goHome() }, modifier = Modifier.fillMaxWidth()) { Text("Close $what") }
+                Button(onClick = { leave() }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (returnToApp) "Back to $label" else "Close $what")
+                }
             }
         }
     }
@@ -194,12 +204,14 @@ class BlockActivity : ComponentActivity() {
         private const val EXTRA_PKG = "pkg"
         private const val EXTRA_PROFILE = "profile"
         private const val EXTRA_DOMAIN = "domain"
+        private const val EXTRA_RETURN = "return_to_app"
 
-        fun intent(context: Context, pkg: String, profileId: String, domain: String?): Intent =
+        fun intent(context: Context, pkg: String, profileId: String, domain: String?, returnToApp: Boolean = false): Intent =
             Intent(context, BlockActivity::class.java)
                 .putExtra(EXTRA_PKG, pkg)
                 .putExtra(EXTRA_PROFILE, profileId)
                 .putExtra(EXTRA_DOMAIN, domain)
+                .putExtra(EXTRA_RETURN, returnToApp)
                 .addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
                         Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS or Intent.FLAG_ACTIVITY_NO_ANIMATION,

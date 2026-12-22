@@ -4,9 +4,12 @@ import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
@@ -29,6 +32,8 @@ class BlockerService : AccessibilityService() {
     private var lastBlockPkg: String? = null
     private var lastBlockAt = 0L
     private var lastContentCheck = 0L
+    private var redirectPkg: String? = null
+    private var redirectUntil = 0L
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -111,9 +116,72 @@ class BlockerService : AccessibilityService() {
             return
         }
         val urlBars = BROWSER_URL_BARS[pkg] ?: return
+        if (pkg == redirectPkg && now < redirectUntil) return // already redirecting this tab
         val host = readBrowserUrl(urlBars) ?: return
         val domainHit = Engine.domainHit(data, host, pkg, now) ?: return
-        block(pkg, domainHit.profile.id, Engine.normalizeDomain(host))
+        val domain = Engine.normalizeDomain(host)
+        if (!redirectBlockedTab(pkg, urlBars, domainHit.profile.id, domain)) {
+            block(pkg, domainHit.profile.id, domain)
+        }
+    }
+
+    /**
+     * Sends the current tab from the blocked page to the browser's new tab page (or a blank page
+     * where there's no typeable new-tab address) by typing into the address bar, so the browser
+     * stays usable (apps can't close a browser tab directly). Then shows the block screen on top
+     * of the browser. Returns false if this browser/Android version can't be driven this way, in
+     * which case the caller falls back to leaving the browser.
+     */
+    private fun redirectBlockedTab(pkg: String, urlBars: List<String>, profileId: String, domain: String?): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return false // ACTION_IME_ENTER needs Android 11
+        val root = try {
+            rootInActiveWindow
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        val bar = urlBars.firstNotNullOfOrNull { id ->
+            try {
+                root.findAccessibilityNodeInfosByViewId(id).firstOrNull()
+            } catch (_: Exception) {
+                null
+            }
+        } ?: return false
+        redirectPkg = pkg
+        redirectUntil = System.currentTimeMillis() + REDIRECT_WINDOW_MS
+        if (!bar.isFocused && !bar.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            bar.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        }
+        // The address bar turns into an editable field after the click; give it a moment.
+        handler.postDelayed({ finishRedirectingTab(pkg, profileId, domain) }, 350)
+        return true
+    }
+
+    private fun finishRedirectingTab(pkg: String, profileId: String, domain: String?) {
+        var done = false
+        if (Build.VERSION.SDK_INT >= 30) {
+            done = try {
+                val field = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                    ?.takeIf { it.isEditable && it.packageName?.toString() == pkg }
+                val text = Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, newTabUrl(pkg))
+                }
+                field != null &&
+                    field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, text) &&
+                    field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+            } catch (e: Exception) {
+                Log.w(TAG, "Couldn't redirect tab in $pkg", e)
+                false
+            }
+        }
+        Log.d(TAG, "Redirect blocked tab in $pkg ($domain): ${if (done) "ok" else "failed, leaving browser"}")
+        if (done) {
+            handler.postDelayed({
+                startActivity(BlockActivity.intent(this, pkg, profileId, domain, returnToApp = true))
+            }, 250)
+        } else {
+            redirectUntil = 0
+            block(pkg, profileId, domain)
+        }
     }
 
     private fun block(pkg: String, profileId: String, domain: String?) {
@@ -173,8 +241,20 @@ class BlockerService : AccessibilityService() {
         pkg == "com.android.systemui" || pkg in AppCatalog.keyboards(this)
 
     companion object {
+        private const val TAG = "TapLockBlocker"
         private const val TICK_MS = 2_000L
         private const val CONTENT_THROTTLE_MS = 700L
+        private const val REDIRECT_WINDOW_MS = 2_500L
+        private const val BLANK_PAGE = "about:blank"
+
+        /** Chromium-based browsers open their native new tab page for chrome://newtab. */
+        private val CHROMIUM_BROWSERS = setOf(
+            "com.android.chrome", "com.chrome.beta", "com.chrome.dev", "com.brave.browser",
+            "com.microsoft.emmx", "com.vivaldi.browser", "com.kiwibrowser.browser",
+        )
+
+        /** What to load in a blocked tab: the new tab page where the browser has a typeable one. */
+        fun newTabUrl(pkg: String) = if (pkg in CHROMIUM_BROWSERS) "chrome://newtab" else BLANK_PAGE
 
         @Volatile
         var running = false

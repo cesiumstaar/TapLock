@@ -5,6 +5,7 @@ import app.taplock.data.KeyType
 import app.taplock.data.Profile
 import app.taplock.data.Repository
 import app.taplock.data.StartSource
+import app.taplock.data.ThemeMode
 import java.time.ZoneId
 
 /** Applies [Engine] rules to the shared [Repository] using the real clock. */
@@ -52,6 +53,14 @@ object Actions {
     fun saveProfile(profile: Profile) = perform { Engine.saveProfile(it, profile, now(), zone()) }
 
     fun deleteProfile(profileId: String) = perform { Engine.deleteProfile(it, profileId) }
+
+    fun setTheme(mode: ThemeMode) {
+        Repository.update { it.copy(settings = it.settings.copy(theme = mode)) }
+    }
+
+    fun setWallpaperColors(on: Boolean) {
+        Repository.update { it.copy(settings = it.settings.copy(wallpaperColors = on)) }
+    }
 
     /** Counts one blocked attempt to open [target] (a package, or "web:<domain>"). */
     fun recordUrge(profileId: String, target: String) {

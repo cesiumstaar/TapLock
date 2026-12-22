@@ -40,6 +40,7 @@ import app.taplock.service.BlockerService
 import app.taplock.ui.screens.AppPickerScreen
 import app.taplock.ui.screens.EmergencyScreen
 import app.taplock.ui.screens.InsightsScreen
+import app.taplock.ui.screens.SettingsScreen
 import app.taplock.ui.screens.HomeScreen
 import app.taplock.ui.screens.ProfileEditScreen
 import app.taplock.ui.screens.QrScreen
@@ -55,7 +56,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Repository.init(applicationContext)
         setContent {
-            TapLockTheme {
+            val data by Repository.state.collectAsStateWithLifecycle()
+            TapLockTheme(mode = data.settings.theme, wallpaperColors = data.settings.wallpaperColors) {
                 TapLockRoot()
             }
         }
@@ -147,6 +149,7 @@ private fun TapLockRoot() {
             is Route.ShowQr -> QrScreen(nav, route.value, route.title)
             Route.Insights -> InsightsScreen(nav, data, now)
             Route.Emergency -> EmergencyScreen(nav, data)
+            Route.Settings -> SettingsScreen(nav, data)
         }
         SnackbarHost(
             snackbar,

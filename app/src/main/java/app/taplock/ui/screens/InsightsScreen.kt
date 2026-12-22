@@ -95,15 +95,15 @@ fun InsightsScreen(nav: Nav, data: AppData, now: Long) {
 // ---------------------------------------------------------------------------------------------
 // Urges
 
-private val GOOD = Color(0xFF2E9E5B)
+private val GOOD = Color(0xFF4E9A6B)
 
 private fun tierColor(level: Int): Color = when (level) {
-    0 -> Color(0xFFE8A900) // gold
-    1 -> Color(0xFF2E9E5B)
-    2 -> Color(0xFF9AA82A)
-    3 -> Color(0xFFF08C00)
-    4 -> Color(0xFFE8590C)
-    else -> Color(0xFFD62828)
+    0 -> Color(0xFFD4A020) // gold
+    1 -> Color(0xFF4E9A6B)
+    2 -> Color(0xFF9A9A3C)
+    3 -> Color(0xFFD4842E)
+    4 -> Color(0xFFC9622F)
+    else -> Color(0xFFBF4540)
 }
 
 private fun plural(n: Int, word: String) = "$n $word${if (n == 1) "" else "s"}"

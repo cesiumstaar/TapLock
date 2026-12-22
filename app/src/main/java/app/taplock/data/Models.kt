@@ -127,6 +127,16 @@ data class SessionRecord(
     val breakMs: Long = 0,
 )
 
+@Serializable
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+@Serializable
+data class AppSettings(
+    val theme: ThemeMode = ThemeMode.SYSTEM,
+    /** Android 12+: take the app's colours from the wallpaper instead of TapLock's palette. */
+    val wallpaperColors: Boolean = false,
+)
+
 /** How many times [target] (an app package, or "web:<domain>") was blocked by a profile on [date]. */
 @Serializable
 data class UrgeCount(
@@ -150,6 +160,7 @@ data class AppData(
     val history: List<SessionRecord> = emptyList(),
     val emergency: EmergencyState = EmergencyState(),
     val urges: List<UrgeCount> = emptyList(),
+    val settings: AppSettings = AppSettings(),
 ) {
     fun profile(id: String): Profile? = profiles.firstOrNull { it.id == id }
     fun session(profileId: String): Session? = sessions.firstOrNull { it.profileId == profileId }

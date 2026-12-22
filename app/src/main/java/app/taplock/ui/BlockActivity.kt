@@ -39,11 +39,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import app.taplock.core.Actions
 import app.taplock.core.AppCatalog
 import app.taplock.core.Engine
 import app.taplock.core.Urges
 import app.taplock.data.Repository
+import app.taplock.data.ThemeMode
 import app.taplock.data.UnlockMethod
 import app.taplock.nfc.NfcBus
 import app.taplock.nfc.NfcHelper
@@ -70,7 +81,7 @@ class BlockActivity : ComponentActivity() {
             override fun handleOnBackPressed() = leave()
         })
         setContent {
-            TapLockTheme(darkTheme = true) {
+            TapLockTheme(mode = ThemeMode.DARK) {
                 BlockContent()
             }
         }
@@ -142,71 +153,127 @@ class BlockActivity : ComponentActivity() {
             data, Urges.day(now, ZoneId.systemDefault()), profileId, domain?.let(Urges::webTarget) ?: pkg,
         )
 
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        val scheme = MaterialTheme.colorScheme
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(scheme.primaryContainer.copy(alpha = 0.55f), scheme.background, scheme.background))),
+        ) {
             Column(
                 Modifier
                     .fillMaxSize()
                     .systemBarsPadding()
-                    .padding(32.dp),
+                    .padding(horizontal = 28.dp, vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
             ) {
-                if (domain == null && pkg.isNotEmpty()) AppIcon(pkg, 72.dp)
-                else Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(72.dp))
-                Text("$what is blocked", style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
-                if (profile != null && session != null) {
-                    Text("by ${profile.name}", style = MaterialTheme.typography.titleMedium)
-                    if (urgesToday > 0) {
-                        Text(
-                            "Urge #$urgesToday for $what today",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                ) {
+                    Box(
+                        Modifier
+                            .size(112.dp)
+                            .clip(CircleShape)
+                            .background(scheme.surfaceContainerHigh)
+                            .border(2.dp, scheme.primary.copy(alpha = 0.5f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (domain == null && pkg.isNotEmpty()) AppIcon(pkg, 64.dp)
+                        else Icon(Icons.Filled.Lock, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(52.dp))
                     }
+                    Spacer(Modifier.height(4.dp))
                     Text(
-                        when {
-                            session.endsAt != null -> "${Fmt.countdown(session.endsAt - now)} left"
-                            profile.unlockMethod == UnlockMethod.MANUAL -> "Until you stop it in TapLock"
-                            else -> "Until you unlock with your ${Fmt.unlock(profile.unlockMethod)}"
-                        },
-                        style = MaterialTheme.typography.bodyLarge,
+                        "$what is blocked",
+                        style = MaterialTheme.typography.headlineMedium,
                         textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.semantics { heading() },
                     )
-                    if (profile.unlockMethod == UnlockMethod.NFC || profile.unlockMethod == UnlockMethod.NFC_OR_QR) {
+                    if (profile != null && session != null) {
                         Text(
-                            "Tap your NFC tag on the back of the phone to unlock",
-                            style = MaterialTheme.typography.bodyMedium,
+                            "by ${profile.name}",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = scheme.onSurfaceVariant,
+                        )
+                        Text(
+                            when {
+                                session.endsAt != null -> "${Fmt.countdown(session.endsAt - now)} left"
+                                profile.unlockMethod == UnlockMethod.MANUAL -> "Until you stop it in TapLock"
+                                else -> "Until you unlock with your ${Fmt.unlock(profile.unlockMethod)}"
+                            },
+                            style = if (session.endsAt != null) {
+                                MaterialTheme.typography.displaySmall.merge(TextStyle(fontFeatureSettings = "tnum"))
+                            } else {
+                                MaterialTheme.typography.bodyLarge
+                            },
                             textAlign = TextAlign.Center,
                         )
-                    }
-                    Spacer(Modifier.height(16.dp))
-
-                    val opensLeft = Engine.tempOpensLeft(profile, session)
-                    if (opensLeft > 0) {
-                        FilledTonalButton(
-                            onClick = { if (Actions.tempOpen(profile.id, pkg).ok) reopenTarget() },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text("Open for ${Fmt.minutes(profile.tempOpenMinutes)} ($opensLeft left)") }
-                    }
-                    if (Engine.canStartBreak(profile, session, now)) {
-                        FilledTonalButton(
-                            onClick = { if (Actions.startBreak(profile.id).ok) reopenTarget() },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text("Take a break (${Fmt.duration(Engine.breakRemainingMs(profile, session, now))} left)") }
-                    }
-                    if (profile.unlockMethod != UnlockMethod.NONE) {
-                        OutlinedButton(
-                            onClick = {
-                                MainActivity.openScanner(this@BlockActivity)
-                                finish()
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text("Unlock in TapLock") }
+                        if (urgesToday > 0) {
+                            Text(
+                                "Urge #$urgesToday for $what today",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = scheme.onSecondaryContainer,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(scheme.secondaryContainer)
+                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                            )
+                        }
+                        if (profile.unlockMethod == UnlockMethod.NFC || profile.unlockMethod == UnlockMethod.NFC_OR_QR) {
+                            Text(
+                                "Tap your NFC tag on the back of the phone to unlock",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
                     }
                 }
-                Button(onClick = { leave() }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (returnToApp) "Back to $label" else "Close $what")
+
+                Column(
+                    Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (profile != null && session != null) {
+                        val opensLeft = Engine.tempOpensLeft(profile, session)
+                        if (opensLeft > 0) {
+                            FilledTonalButton(
+                                onClick = { if (Actions.tempOpen(profile.id, pkg).ok) reopenTarget() },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp),
+                            ) { Text("Open for ${Fmt.minutes(profile.tempOpenMinutes)} ($opensLeft left)") }
+                        }
+                        if (Engine.canStartBreak(profile, session, now)) {
+                            FilledTonalButton(
+                                onClick = { if (Actions.startBreak(profile.id).ok) reopenTarget() },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp),
+                            ) { Text("Take a break (${Fmt.duration(Engine.breakRemainingMs(profile, session, now))} left)") }
+                        }
+                        if (profile.unlockMethod != UnlockMethod.NONE) {
+                            OutlinedButton(
+                                onClick = {
+                                    MainActivity.openScanner(this@BlockActivity)
+                                    finish()
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp),
+                            ) { Text("Unlock in TapLock") }
+                        }
+                    }
+                    Button(
+                        onClick = { leave() },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp),
+                    ) {
+                        Text(if (returnToApp) "Back to $label" else "Close $what")
+                    }
                 }
             }
         }

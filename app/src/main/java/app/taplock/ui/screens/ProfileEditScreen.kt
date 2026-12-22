@@ -19,6 +19,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Share
@@ -46,10 +51,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import app.taplock.R
 import app.taplock.core.Actions
 import app.taplock.core.Engine
 import app.taplock.data.KeyType
@@ -106,7 +114,7 @@ fun ProfileEditScreen(nav: Nav, isNew: Boolean) {
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            SectionCard("What to block") {
+            SectionCard("What to block", icon = Icons.Filled.Lock) {
                 ListItem(
                     headlineContent = { Text(if (draft.allowMode) "Apps that stay usable" else "Apps to block") },
                     supportingContent = { Text("${draft.apps.size} selected") },
@@ -121,19 +129,23 @@ fun ProfileEditScreen(nav: Nav, isNew: Boolean) {
                 DomainEditor(draft.domains) { list -> update { it.copy(domains = list) } }
             }
 
-            SectionCard("How it unlocks", "What it takes to end a session early.") {
+            SectionCard("How it unlocks", "What it takes to end a session early.", icon = ImageVector.vectorResource(R.drawable.ic_key)) {
                 UnlockMethodPicker(draft.unlockMethod) { m -> update { it.copy(unlockMethod = m) } }
                 KeysEditor(draft, nav)
             }
 
-            SectionCard("Timer", "Preselected when you start this profile. Sessions end by themselves when it runs out.") {
+            SectionCard(
+                "Timer",
+                "Preselected when you start this profile. Sessions end by themselves when it runs out.",
+                icon = ImageVector.vectorResource(R.drawable.ic_timer),
+            ) {
                 ChoiceChips(
                     listOf<Pair<Int?, String>>(null to "None") + listOf(15, 30, 60, 120, 240, 480).map { it to Fmt.minutes(it) },
                     draft.defaultTimerMinutes,
                 ) { m -> update { it.copy(defaultTimerMinutes = m) } }
             }
 
-            SectionCard("Schedule", "Turns this profile on automatically during these hours.") {
+            SectionCard("Schedule", "Turns this profile on automatically during these hours.", icon = Icons.Filled.DateRange) {
                 WindowEditor("Turn on automatically", draft.schedule, TimeWindow()) { w ->
                     update { it.copy(schedule = w) }
                 }
@@ -142,6 +154,7 @@ fun ProfileEditScreen(nav: Nav, isNew: Boolean) {
             SectionCard(
                 "Unlock window",
                 "Optional: your NFC tag, QR code or Stop button only work during these hours. Outside them, the block holds.",
+                icon = Icons.Filled.DateRange,
             ) {
                 WindowEditor(
                     "Limit when unlocking works",
@@ -150,7 +163,7 @@ fun ProfileEditScreen(nav: Nav, isNew: Boolean) {
                 ) { w -> update { it.copy(unlockWindow = w) } }
             }
 
-            SectionCard("Breaks", "Pause blocking for a while without ending the session. No tag needed.") {
+            SectionCard("Breaks", "Pause blocking for a while without ending the session. No tag needed.", icon = Icons.Filled.PlayArrow) {
                 SwitchRow("Allow breaks", null, draft.breakAllowanceMinutes > 0) { on ->
                     update { it.copy(breakAllowanceMinutes = if (on) 15 else 0) }
                 }
@@ -168,6 +181,7 @@ fun ProfileEditScreen(nav: Nav, isNew: Boolean) {
             SectionCard(
                 "Temporary opens",
                 "Let yourself open a blocked app briefly a few times per session — e.g. 3 × 5 minutes.",
+                icon = Icons.Filled.Refresh,
             ) {
                 ChoiceChips(listOf(0 to "Off", 1 to "1×", 2 to "2×", 3 to "3×", 5 to "5×"), draft.tempOpenCount) { n ->
                     update { it.copy(tempOpenCount = n) }
@@ -179,7 +193,7 @@ fun ProfileEditScreen(nav: Nav, isNew: Boolean) {
                 }
             }
 
-            SectionCard("Strict mode") {
+            SectionCard("Strict mode", icon = Icons.Filled.Warning) {
                 SwitchRow(
                     "Strict mode",
                     "While this profile is on, TapLock blocks the Settings screens that could switch it off or uninstall it. Emergency unblocks still work.",

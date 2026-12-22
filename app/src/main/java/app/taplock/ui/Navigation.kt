@@ -19,6 +19,7 @@ sealed interface Route {
     data class ShowQr(val value: String, val title: String) : Route
     data object Insights : Route
     data object Emergency : Route
+    data object Settings : Route
 }
 
 /** A tiny back stack. The profile being edited lives in [draft] so sub-screens can change it. */

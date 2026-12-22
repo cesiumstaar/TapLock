@@ -1,5 +1,5 @@
 <resources>
-    <color name="window_light">#FFFBFEFF</color>
-    <color name="window_dark">#FF131318</color>
-    <color name="brand">#FF4A47C9</color>
+    <color name="window_light">#FFF6F5F1</color>
+    <color name="window_dark">#FF111317</color>
+    <color name="brand">#FF4F5B93</color>
 </resources>

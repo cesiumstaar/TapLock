@@ -7,7 +7,10 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -18,19 +21,23 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -38,13 +45,14 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,14 +60,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import app.taplock.R
 import app.taplock.core.Actions
 import app.taplock.core.Engine
 import app.taplock.core.TimeWindows
 import app.taplock.data.AppData
+import app.taplock.data.KeyType
 import app.taplock.data.Profile
 import app.taplock.data.Session
 import app.taplock.data.StartSource
@@ -72,6 +89,8 @@ import app.taplock.ui.ScanPurpose
 import app.taplock.ui.UiEvents
 import app.taplock.util.Fmt
 import java.time.ZoneId
+
+private val Tabular = TextStyle(fontFeatureSettings = "tnum")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,20 +108,37 @@ fun HomeScreen(data: AppData, now: Long, accessibilityOn: Boolean, nav: Nav) {
     }
     val active = data.sessions.mapNotNull { s -> data.profile(s.profileId)?.let { it to s } }
     val nfcOff = NfcHelper.isAvailable(context) && !NfcHelper.isEnabled(context) &&
-        data.profiles.any { p -> p.keys.any { it.type == app.taplock.data.KeyType.NFC } }
+        data.profiles.any { p -> p.keys.any { it.type == KeyType.NFC } }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("TapLock", fontWeight = FontWeight.Bold) },
+                title = {
+                    Column {
+                        Text("TapLock", style = MaterialTheme.typography.headlineSmall)
+                        Text(
+                            when (active.size) {
+                                0 -> "Nothing is blocked right now"
+                                1 -> "${active[0].first.name} is on"
+                                else -> "${active.size} profiles are on"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
                 actions = {
                     IconButton(onClick = { nav.push(Route.Insights) }) {
-                        Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Insights")
+                        Icon(ImageVector.vectorResource(R.drawable.ic_insights), contentDescription = "Insights")
                     }
                     IconButton(onClick = { nav.push(Route.Emergency) }) {
                         Icon(Icons.Filled.Warning, contentDescription = "Emergency unblock")
                     }
+                    IconButton(onClick = { nav.push(Route.Settings) }) {
+                        Icon(Icons.Filled.Settings, contentDescription = "Settings")
+                    }
                 },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
         floatingActionButton = {
@@ -117,13 +153,14 @@ fun HomeScreen(data: AppData, now: Long, accessibilityOn: Boolean, nav: Nav) {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (!accessibilityOn) item { AccessibilityCard() }
             if (!notificationsGranted && Build.VERSION.SDK_INT >= 33) {
                 item {
                     NoticeCard(
+                        icon = Icons.Filled.Notifications,
                         title = "Show active sessions",
                         body = "Allow notifications so TapLock can show what's blocked and how long is left.",
                         action = "Allow",
@@ -132,7 +169,7 @@ fun HomeScreen(data: AppData, now: Long, accessibilityOn: Boolean, nav: Nav) {
             }
             if (nfcOff) {
                 item {
-                    NoticeCard("NFC is off", "Turn on NFC to use your tags.", "Turn on") {
+                    NoticeCard(ImageVector.vectorResource(R.drawable.ic_nfc), "NFC is off", "Turn on NFC to use your tags.", "Turn on") {
                         context.startActivity(Intent(Settings.ACTION_NFC_SETTINGS))
                     }
                 }
@@ -143,21 +180,15 @@ fun HomeScreen(data: AppData, now: Long, accessibilityOn: Boolean, nav: Nav) {
             }
 
             if (active.isNotEmpty()) {
-                item { SectionTitle("On now") }
+                item { SectionHeader("On now") }
                 items(active, key = { it.second.id }) { (p, s) ->
                     ActiveSessionCard(p, s, now, onScan = { nav.push(Route.Scan(ScanPurpose.Toggle)) })
                 }
             }
 
-            item { SectionTitle("Profiles") }
+            item { SectionHeader("Profiles") }
             if (data.profiles.isEmpty()) {
-                item {
-                    Text(
-                        "Create a profile: pick the apps to block, then choose how it unlocks — an NFC tag, a QR code, a timer or a schedule.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                item { EmptyProfiles() }
             }
             items(data.profiles, key = { it.id }) { p ->
                 ProfileCard(
@@ -167,7 +198,7 @@ fun HomeScreen(data: AppData, now: Long, accessibilityOn: Boolean, nav: Nav) {
                     onEdit = { nav.edit(p) },
                 )
             }
-            item { Spacer(Modifier.height(88.dp)) }
+            item { Spacer(Modifier.height(96.dp)) }
         }
     }
 
@@ -180,21 +211,23 @@ fun HomeScreen(data: AppData, now: Long, accessibilityOn: Boolean, nav: Nav) {
 }
 
 @Composable
-private fun SectionTitle(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 8.dp),
-    )
-}
-
-@Composable
 private fun AccessibilityCard() {
     val context = LocalContext.current
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Turn on blocking", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconBadge(
+                    Icons.Filled.Lock,
+                    size = 36.dp,
+                    container = MaterialTheme.colorScheme.error,
+                    tint = MaterialTheme.colorScheme.onError,
+                )
+                Spacer(Modifier.width(12.dp))
+                Text("Turn on blocking", style = MaterialTheme.typography.titleMedium)
+            }
             Text(
                 "TapLock uses Android's Accessibility service to see which app is open, so it can cover the apps " +
                     "and websites you choose to block. It reads browser address bars only to block websites, and " +
@@ -208,10 +241,23 @@ private fun AccessibilityCard() {
 }
 
 @Composable
-private fun NoticeCard(title: String, body: String, action: String, onAction: () -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+private fun NoticeCard(icon: ImageVector, title: String, body: String, action: String, onAction: () -> Unit) {
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+            IconBadge(
+                icon,
+                size = 36.dp,
+                container = MaterialTheme.colorScheme.secondary,
+                tint = MaterialTheme.colorScheme.onSecondary,
+            )
+            Column(
+                Modifier
+                    .weight(1f)
+                    .padding(horizontal = 12.dp),
+            ) {
                 Text(title, style = MaterialTheme.typography.titleSmall)
                 Text(body, style = MaterialTheme.typography.bodySmall)
             }
@@ -224,19 +270,37 @@ private fun NoticeCard(title: String, body: String, action: String, onAction: ()
 private fun ScanCard(nfcAvailable: Boolean, onScan: () -> Unit) {
     Card(
         onClick = onScan,
+        shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
     ) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Scan to lock or unlock", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(
-                    if (nfcAvailable) "Scan a QR code, or just tap a paired NFC tag against your phone"
-                    else "Scan a paired QR code or barcode",
-                    style = MaterialTheme.typography.bodySmall,
+        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(52.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary),
+                contentAlignment = Alignment.Center,
+            ) {
+                KeyIcon(
+                    if (nfcAvailable) KeyType.NFC else KeyType.QR,
+                    size = 28.dp,
+                    tint = MaterialTheme.colorScheme.onPrimary,
                 )
             }
-            Spacer(Modifier.width(12.dp))
-            KeyIcon(app.taplock.data.KeyType.QR, size = 36.dp, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            Column(
+                Modifier
+                    .weight(1f)
+                    .padding(horizontal = 16.dp),
+            ) {
+                Text("Scan to lock or unlock", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (nfcAvailable) "Tap a paired NFC tag on the back of your phone, or scan a QR code"
+                    else "Scan a paired QR code or barcode",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                )
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
         }
     }
 }
@@ -245,41 +309,86 @@ private fun ScanCard(nfcAvailable: Boolean, onScan: () -> Unit) {
 @Composable
 private fun ActiveSessionCard(p: Profile, s: Session, now: Long, onScan: () -> Unit) {
     val context = LocalContext.current
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Lock, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(p.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                IconBadge(
+                    Icons.Filled.Lock,
+                    container = MaterialTheme.colorScheme.primary,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                )
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .padding(start = 12.dp),
+                ) {
+                    Text(p.name, style = MaterialTheme.typography.titleLarge)
+                    Text(blockSummary(p), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            Text(blockSummary(p), style = MaterialTheme.typography.bodyMedium)
-            val timeText = when {
-                s.onBreak -> "On a break · ${Fmt.countdown(Engine.breakRemainingMs(p, s, now))} left"
-                s.endsAt != null -> "${Fmt.countdown(s.endsAt - now)} left · ends ${Fmt.clock(context, s.endsAt)}" +
-                    if (s.source == StartSource.SCHEDULE) " (schedule)" else ""
-                else -> "On for ${Fmt.duration(now - s.startedAt)} · until you unlock"
+            when {
+                s.onBreak -> {
+                    Text(
+                        "${Fmt.countdown(Engine.breakRemainingMs(p, s, now))} of break left",
+                        style = MaterialTheme.typography.headlineSmall.merge(Tabular),
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                }
+                s.endsAt != null -> {
+                    Text(
+                        "${Fmt.countdown(s.endsAt - now)} left",
+                        style = MaterialTheme.typography.headlineSmall.merge(Tabular),
+                    )
+                    val total = (s.endsAt - s.startedAt).coerceAtLeast(1)
+                    LinearProgressIndicator(
+                        progress = { ((now - s.startedAt).toFloat() / total).coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp),
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        drawStopIndicator = {},
+                    )
+                    Text(
+                        "Ends ${Fmt.clock(context, s.endsAt)}" + if (s.source == StartSource.SCHEDULE) " · schedule" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                else -> {
+                    Text(
+                        "On for ${Fmt.duration(now - s.startedAt)}",
+                        style = MaterialTheme.typography.headlineSmall.merge(Tabular),
+                    )
+                    Text("Until you unlock it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            Text(timeText, style = MaterialTheme.typography.titleMedium)
             p.unlockWindow?.let { w ->
                 if (!TimeWindows.contains(w, now, ZoneId.systemDefault()) && p.unlockMethod != UnlockMethod.NONE) {
-                    Text(
-                        "Unlocking only works ${TimeWindows.describe(w)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
+                    Pill(
+                        "Unlocks only ${TimeWindows.describe(w)}",
+                        icon = Icons.Filled.DateRange,
+                        container = MaterialTheme.colorScheme.errorContainer,
+                        content = MaterialTheme.colorScheme.onErrorContainer,
                     )
                 }
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 when (p.unlockMethod) {
                     UnlockMethod.MANUAL -> Button(onClick = { UiEvents.post(Actions.stop(p.id).message) }) { Text("Stop") }
-                    UnlockMethod.NONE -> Text("No early unlock", modifier = Modifier.padding(vertical = 12.dp))
+                    UnlockMethod.NONE -> Pill("No early unlock", icon = Icons.Filled.Lock)
                     else -> Button(onClick = onScan) { Text("Scan to unlock") }
                 }
                 if (s.onBreak) {
                     FilledTonalButton(onClick = { UiEvents.post(Actions.endBreak(p.id).message) }) { Text("End break") }
                 } else if (Engine.canStartBreak(p, s, now)) {
                     FilledTonalButton(onClick = { UiEvents.post(Actions.startBreak(p.id).message) }) {
-                        Text("Break (${Fmt.duration(Engine.breakRemainingMs(p, s, now))})")
+                        Text("Break · ${Fmt.duration(Engine.breakRemainingMs(p, s, now))}")
                     }
                 }
             }
@@ -287,47 +396,114 @@ private fun ActiveSessionCard(p: Profile, s: Session, now: Long, onScan: () -> U
     }
 }
 
+private val avatarColors = listOf(
+    Color(0xFF6B7BB8), Color(0xFF5E8C70), Color(0xFFB07A62),
+    Color(0xFF8A6FA8), Color(0xFF4F8A93), Color(0xFFA8845A),
+)
+
+@Composable
+private fun ProfileAvatar(name: String) {
+    val color = avatarColors[(name.hashCode() and Int.MAX_VALUE) % avatarColors.size]
+    Box(
+        Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(color.copy(alpha = 0.22f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            name.trim().take(1).uppercase().ifEmpty { "?" },
+            style = MaterialTheme.typography.titleMedium,
+            color = color,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProfileCard(profile: Profile, active: Boolean, onStart: () -> Unit, onEdit: () -> Unit) {
     Card(
-        onClick = { if (!active) onEdit() },
+        shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .clickable(enabled = !active, onClickLabel = "Edit ${profile.name}", role = Role.Button, onClick = onEdit),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    profile.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
-                )
+                ProfileAvatar(profile.name)
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .padding(horizontal = 12.dp),
+                ) {
+                    Text(profile.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(blockSummary(profile), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 if (active) {
-                    Icon(Icons.Filled.Lock, contentDescription = "On — locked for editing", tint = MaterialTheme.colorScheme.tertiary)
+                    Pill(
+                        "On",
+                        icon = Icons.Filled.Lock,
+                        container = MaterialTheme.colorScheme.primary,
+                        content = MaterialTheme.colorScheme.onPrimary,
+                    )
                 } else {
-                    IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, contentDescription = "Edit") }
+                    FilledTonalButton(onClick = onStart, contentPadding = PaddingValues(horizontal = 16.dp)) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Start")
+                    }
                 }
             }
-            Text(blockSummary(profile), style = MaterialTheme.typography.bodyMedium)
-            Text(
-                listOfNotNull(
-                    "Unlock: ${Fmt.unlock(profile.unlockMethod)}",
-                    profile.defaultTimerMinutes?.let { "Timer ${Fmt.minutes(it)}" },
-                    profile.schedule?.let { "Auto ${TimeWindows.describe(it)}" },
-                    if (profile.strictMode) "Strict" else null,
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (!active) {
-                Spacer(Modifier.height(4.dp))
-                OutlinedButton(onClick = onStart) { Text("Start now") }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Pill(Fmt.unlock(profile.unlockMethod).replaceFirstChar { it.uppercase() }, icon = unlockIcon(profile.unlockMethod))
+                profile.defaultTimerMinutes?.let { Pill(Fmt.minutes(it), icon = ImageVector.vectorResource(R.drawable.ic_timer)) }
+                profile.schedule?.let { Pill(TimeWindows.describe(it), icon = Icons.Filled.DateRange) }
+                if (profile.strictMode) Pill("Strict", icon = Icons.Filled.Warning)
             }
         }
     }
 }
 
+@Composable
+private fun unlockIcon(method: UnlockMethod): ImageVector = when (method) {
+    UnlockMethod.NFC, UnlockMethod.NFC_OR_QR -> ImageVector.vectorResource(R.drawable.ic_nfc)
+    UnlockMethod.QR -> ImageVector.vectorResource(R.drawable.ic_qr)
+    UnlockMethod.MANUAL -> ImageVector.vectorResource(R.drawable.ic_key)
+    UnlockMethod.NONE -> Icons.Filled.Lock
+}
+
+@Composable
+private fun EmptyProfiles() {
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            IconBadge(Icons.Filled.Lock, size = 56.dp)
+            Text("No profiles yet", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Pick the apps to block, then choose how it unlocks: an NFC tag, a QR code, a timer or a schedule.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
 private fun blockSummary(p: Profile): String {
-    val apps = if (p.allowMode) "All apps except ${p.apps.size}" else "${p.apps.size} app${if (p.apps.size == 1) "" else "s"}"
+    val apps = if (p.allowMode) "all apps except ${p.apps.size}" else "${p.apps.size} app${if (p.apps.size == 1) "" else "s"}"
     val sites = if (p.domains.isNotEmpty()) " · ${p.domains.size} website${if (p.domains.size == 1) "" else "s"}" else ""
     return "Blocks $apps$sites"
 }
@@ -343,6 +519,7 @@ private fun StartDialog(p: Profile, onDismiss: () -> Unit, onStart: (Int?) -> Un
     var selected by remember { mutableStateOf(p.defaultTimerMinutes ?: if (needsTimer) 60 else null) }
     AlertDialog(
         onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Filled.Lock, contentDescription = null) },
         title = { Text("Start ${p.name}") },
         text = {
             Column {
@@ -361,19 +538,18 @@ private fun StartDialog(p: Profile, onDismiss: () -> Unit, onStart: (Int?) -> Un
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .selectable(selected = selected == option, onClick = { selected = option })
+                            .clip(MaterialTheme.shapes.small)
+                            .selectable(selected = selected == option, role = Role.RadioButton, onClick = { selected = option })
                             .padding(vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(selected = selected == option, onClick = { selected = option })
+                        RadioButton(selected = selected == option, onClick = null, modifier = Modifier.padding(12.dp))
                         Text(option?.let { "Timer: ${Fmt.minutes(it)}" } ?: "No timer")
                     }
                 }
             }
         },
-        confirmButton = {
-            Button(onClick = { onStart(selected) }, colors = ButtonDefaults.buttonColors()) { Text("Start") }
-        },
+        confirmButton = { Button(onClick = { onStart(selected) }) { Text("Start") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

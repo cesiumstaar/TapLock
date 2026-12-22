@@ -52,9 +52,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.taplock.R
 import app.taplock.core.Actions
+import app.taplock.core.Engine
 import app.taplock.data.AppData
 import app.taplock.data.ThemeMode
+import app.taplock.ui.KeySlot
 import app.taplock.ui.Nav
+import app.taplock.ui.UiEvents
 import app.taplock.util.Links
 import kotlinx.coroutines.delay
 
@@ -101,6 +104,28 @@ fun SettingsScreen(nav: Nav, data: AppData) {
                         data.settings.wallpaperColors,
                     ) { Actions.setWallpaperColors(it) }
                 }
+            }
+
+            SectionCard(
+                "Universal override keys",
+                "Like every profile's override key at once: scan one to turn off or change any profile for " +
+                    "${Engine.OVERRIDE_PASS_MINUTES} minutes. Keep it somewhere really hard to reach, or with a friend.",
+                icon = ImageVector.vectorResource(R.drawable.ic_key),
+            ) {
+                val keys = data.settings.masterKeys
+                KeyListEditor(
+                    keys = keys,
+                    slot = KeySlot.UNIVERSAL,
+                    nav = nav,
+                    emptyText = "None yet. You can add one while no profile is on.",
+                    qrTitle = "TapLock universal key",
+                    onRemove = { key -> UiEvents.post(Actions.setMasterKeys(keys.filterNot { it.id == key.id }).message) },
+                    onCreate = { key ->
+                        val out = Actions.setMasterKeys(keys + key)
+                        if (!out.ok) UiEvents.post(out.message)
+                        out.ok
+                    },
+                )
             }
 
             SectionCard(

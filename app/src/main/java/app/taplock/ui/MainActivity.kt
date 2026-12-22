@@ -143,7 +143,7 @@ private fun TapLockRoot() {
             Route.Home -> MainTabs(data, now, accessibilityOn, nav)
             is Route.Edit -> ProfileEditScreen(nav, route.isNew, data)
             Route.PickApps -> AppPickerScreen(nav, data)
-            is Route.Scan -> ScanScreen(nav, route.purpose)
+            is Route.Scan -> ScanScreen(nav, route.purpose, route.slot)
             is Route.ShowQr -> QrScreen(nav, route.value, route.title)
             Route.Emergency -> EmergencyScreen(nav, data)
         }

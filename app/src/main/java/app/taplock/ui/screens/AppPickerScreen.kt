@@ -48,7 +48,7 @@ fun AppPickerScreen(nav: Nav, data: AppData) {
     val context = LocalContext.current
     val draft = nav.draft ?: return
     // While the profile is on, already-blocked apps can't be unblocked (in allow mode: no new allowed apps).
-    val saved = data.profile(draft.id)?.takeIf { Engine.editLocked(data, it.id) }
+    val saved = data.profile(draft.id)?.takeIf { Engine.editLocked(data, it.id, System.currentTimeMillis()) }
     fun canToggle(pkg: String, checked: Boolean): Boolean = when {
         saved == null -> true
         saved.allowMode -> checked || pkg in saved.apps // un-allow anything; re-allow only what was allowed

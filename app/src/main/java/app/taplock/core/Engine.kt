@@ -3,10 +3,12 @@ package app.taplock.core
 import app.taplock.data.AppData
 import app.taplock.data.EndReason
 import app.taplock.data.KeyType
+import app.taplock.data.OverridePass
 import app.taplock.data.Profile
 import app.taplock.data.Session
 import app.taplock.data.SessionRecord
 import app.taplock.data.StartSource
+import app.taplock.data.UnlockKey
 import app.taplock.data.UnlockMethod
 import java.time.ZoneId
 import java.util.UUID
@@ -25,6 +27,7 @@ data class BlockHit(val profile: Profile, val session: Session, val domain: Stri
 object Engine {
     const val EMERGENCY_UNBLOCKS_PER_PERIOD = 3
     private const val MINUTE = 60_000L
+    const val OVERRIDE_PASS_MINUTES = 5
     private const val WEEK = 7 * 24 * 60 * MINUTE
     private const val HISTORY_LIMIT = 1000
 
@@ -90,6 +93,7 @@ object Engine {
     fun stopManually(data: AppData, profileId: String, now: Long, zone: ZoneId): Outcome {
         val profile = data.profile(profileId) ?: return Outcome(data, false, "Profile not found")
         val session = data.session(profileId) ?: return Outcome(data, false, "${profile.name} isn't on")
+        if (overrideCovers(data, profileId, now)) return overrideUnlock(data, profileId, now, zone)
         earlyStopBlocker(profile, now, zone, viaScan = null)?.let { return Outcome(data, false, it) }
         return Outcome(endSession(data, session, now, zone, EndReason.MANUAL), true, "${profile.name} is off")
     }
@@ -107,7 +111,8 @@ object Engine {
         )
         // If the user ends a session early while its schedule window is open, keep the
         // schedule from immediately starting it again until the window closes.
-        val userEnded = reason == EndReason.MANUAL || reason == EndReason.SCAN || reason == EndReason.EMERGENCY
+        val userEnded = reason == EndReason.MANUAL || reason == EndReason.SCAN ||
+            reason == EndReason.EMERGENCY || reason == EndReason.OVERRIDE
         val profiles = if (profile != null && userEnded && profile.schedule != null &&
             TimeWindows.contains(profile.schedule, now, zone)
         ) {
@@ -124,9 +129,15 @@ object Engine {
 
     // ---------------------------------------------------------------- scanning
 
-    /** A paired NFC tag or QR code was scanned: toggles every profile it is paired with. */
+    /**
+     * A key was scanned. Override keys (a profile's, or a universal one) open an override pass;
+     * unlock keys toggle every profile they are paired with.
+     */
     fun handleScan(data: AppData, type: KeyType, value: String, now: Long, zone: ZoneId): Outcome {
         val code = value.trim()
+        val universal = matches(data.settings.masterKeys, type, code)
+        val overrideFor = data.profiles.filter { matches(it.overrideKeys, type, code) }.map { it.id }.toSet()
+        if (universal || overrideFor.isNotEmpty()) return grantOverride(data, universal, overrideFor, now)
         val matches = data.profiles.filter { p -> p.keys.any { it.type == type && it.value == code } }
         if (matches.isEmpty()) {
             val what = if (type == KeyType.NFC) "NFC tag" else "code"
@@ -155,6 +166,67 @@ object Engine {
             }
         }
         return Outcome(d, anyOk, messages.joinToString("\n"))
+    }
+
+    // ---------------------------------------------------------------- override keys
+
+    private fun matches(keys: List<UnlockKey>, type: KeyType, code: String) =
+        keys.any { it.type == type && it.value == code }
+
+    /** Whether an override pass currently lets [profileId] be ended or edited freely. */
+    fun overrideCovers(data: AppData, profileId: String, now: Long): Boolean {
+        val pass = data.overridePass ?: return false
+        return now < pass.until && (pass.all || profileId in pass.profileIds)
+    }
+
+    fun overrideActive(data: AppData, now: Long): Boolean = data.overridePass.let { it != null && now < it.until }
+
+    /** Opens (or widens) the override pass after an override key was scanned. Never starts anything. */
+    private fun grantOverride(data: AppData, all: Boolean, profileIds: Set<String>, now: Long): Outcome {
+        val current = data.overridePass?.takeIf { now < it.until }
+        val pass = OverridePass(
+            until = now + OVERRIDE_PASS_MINUTES * MINUTE,
+            all = all || current?.all == true,
+            profileIds = profileIds + current?.profileIds.orEmpty(),
+        )
+        val what = if (pass.all) "any profile" else pass.profileIds.mapNotNull { data.profile(it)?.name }.joinToString(" and ")
+        return Outcome(
+            data.copy(overridePass = pass),
+            true,
+            "Override key: for $OVERRIDE_PASS_MINUTES minutes you can turn off or edit $what",
+        )
+    }
+
+    /** Ends [profileId] under an override pass, whatever its unlock method, window or timer. */
+    fun overrideUnlock(data: AppData, profileId: String, now: Long, zone: ZoneId): Outcome {
+        val p = data.profile(profileId) ?: return Outcome(data, false, "Profile not found")
+        val s = data.session(profileId) ?: return Outcome(data, false, "${p.name} isn't on")
+        if (!overrideCovers(data, profileId, now)) return Outcome(data, false, "Scan an override key first")
+        return Outcome(endSession(data, s, now, zone, EndReason.OVERRIDE), true, "${p.name} is off")
+    }
+
+    fun overrideUnlockAll(data: AppData, now: Long, zone: ZoneId): Outcome {
+        var d = data
+        val names = mutableListOf<String>()
+        for (s in data.sessions) {
+            if (!overrideCovers(data, s.profileId, now)) continue
+            d = endSession(d, s, now, zone, EndReason.OVERRIDE)
+            names += data.profile(s.profileId)?.name ?: continue
+        }
+        return if (names.isEmpty()) Outcome(data, false, "Nothing to turn off")
+        else Outcome(d, true, "${names.joinToString(", ")} turned off")
+    }
+
+    fun endOverride(data: AppData): AppData = data.copy(overridePass = null)
+
+    /** Replaces the universal override keys. Adding one needs every profile off, or a universal pass. */
+    fun setMasterKeys(data: AppData, keys: List<UnlockKey>, now: Long): Outcome {
+        val adds = keys.any { k -> !matches(data.settings.masterKeys, k.type, k.value) }
+        val free = data.sessions.isEmpty() || data.overridePass.let { it != null && it.all && now < it.until }
+        if (adds && !free) {
+            return Outcome(data, false, "Turn off running profiles (or scan a universal key) before adding a universal key")
+        }
+        return Outcome(data.copy(settings = data.settings.copy(masterKeys = keys)), true, if (adds) "Universal key added" else "Removed")
     }
 
     // ---------------------------------------------------------------- breaks
@@ -235,6 +307,7 @@ object Engine {
     /** Ends expired sessions/breaks and starts scheduled sessions. Call often. */
     fun tick(data: AppData, now: Long, zone: ZoneId): AppData {
         var d = data
+        if (d.overridePass.let { it != null && now >= it.until }) d = endOverride(d)
         for (s in d.sessions.toList()) {
             val p = d.profile(s.profileId)
             when {
@@ -331,8 +404,11 @@ object Engine {
                 else -> "Pair at least one NFC tag or QR code"
             }
         }
-        p.keys.filter { it.type == KeyType.NFC && isRandomNfcUid(it.value) }.forEach {
+        (p.keys + p.overrideKeys).filter { it.type == KeyType.NFC && isRandomNfcUid(it.value) }.forEach {
             problems += "\"${it.name}\" changes its ID on every tap and can never unlock — remove it"
+        }
+        p.overrideKeys.filter { o -> matches(p.keys, o.type, o.value) }.forEach {
+            problems += "\"${it.name}\" is both an unlock key and an override key — keep it in one list"
         }
         if (p.unlockMethod == UnlockMethod.NONE && p.defaultTimerMinutes == null && p.schedule == null) {
             problems += "With no early unlock, set a default timer or a schedule"
@@ -342,8 +418,9 @@ object Engine {
         return problems
     }
 
-    /** True while [profileId] is on: edits may then only add things to block. */
-    fun editLocked(data: AppData, profileId: String): Boolean = data.session(profileId) != null
+    /** True while [profileId] is on (and no override pass covers it): edits may then only add blocks. */
+    fun editLocked(data: AppData, profileId: String, now: Long): Boolean =
+        data.session(profileId) != null && !overrideCovers(data, profileId, now)
 
     /**
      * Why [edited] can't be saved over [saved] while the profile is on, or null if it only
@@ -369,7 +446,7 @@ object Engine {
      */
     fun saveProfile(data: AppData, profile: Profile, now: Long, zone: ZoneId): Outcome {
         val saved = data.profile(profile.id)
-        if (saved != null && editLocked(data, profile.id)) {
+        if (saved != null && editLocked(data, profile.id, now)) {
             lockedEditProblem(saved, profile)?.let { return Outcome(data, false, it) }
             val added = saved.copy(
                 name = profile.name.trim(),

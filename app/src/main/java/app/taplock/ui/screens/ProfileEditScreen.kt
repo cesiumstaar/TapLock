@@ -69,6 +69,7 @@ import app.taplock.data.TimeWindow
 import app.taplock.data.UnlockKey
 import app.taplock.data.UnlockMethod
 import app.taplock.nfc.NfcHelper
+import app.taplock.ui.KeySlot
 import app.taplock.ui.Nav
 import app.taplock.ui.Route
 import app.taplock.ui.ScanPurpose
@@ -77,13 +78,15 @@ import app.taplock.util.Fmt
 import app.taplock.util.QrCodes
 import java.util.UUID
 
+private const val OVERRIDE_MINUTES = Engine.OVERRIDE_PASS_MINUTES
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileEditScreen(nav: Nav, isNew: Boolean, data: AppData) {
     val draft = nav.draft ?: return
     val saved = data.profile(draft.id)
     // While the profile is on, it can only get stricter: add apps and websites.
-    val locked = !isNew && saved != null && Engine.editLocked(data, draft.id)
+    val locked = !isNew && saved != null && Engine.editLocked(data, draft.id, System.currentTimeMillis())
     var confirmDelete by remember { mutableStateOf(false) }
     val update: ((Profile) -> Profile) -> Unit = { nav.updateDraft(it) }
 
@@ -146,7 +149,33 @@ fun ProfileEditScreen(nav: Nav, isNew: Boolean, data: AppData) {
             if (!locked) {
                 SectionCard("How it unlocks", "What it takes to end a session early.", icon = ImageVector.vectorResource(R.drawable.ic_key)) {
                     UnlockMethodPicker(draft.unlockMethod) { m -> update { it.copy(unlockMethod = m) } }
-                    KeysEditor(draft, nav)
+                    Text("Paired keys", style = MaterialTheme.typography.titleSmall)
+                    KeyListEditor(
+                        keys = draft.keys,
+                        slot = KeySlot.UNLOCK,
+                        nav = nav,
+                        emptyText = "No keys yet. Any paired key can also start this profile with a scan.",
+                        qrTitle = draft.name.ifBlank { "TapLock" },
+                        onRemove = { key -> update { p -> p.copy(keys = p.keys.filterNot { it.id == key.id }) } },
+                        onCreate = { key -> update { it.copy(keys = it.keys + key) }; true },
+                    )
+                }
+
+                SectionCard(
+                    "Override keys",
+                    "Scanning one lets you turn this profile off or change it for $OVERRIDE_MINUTES minutes, even outside the " +
+                        "unlock window or with no early unlock. It never starts the profile. Keep it somewhere hard to reach.",
+                    icon = Icons.Filled.Warning,
+                ) {
+                    KeyListEditor(
+                        keys = draft.overrideKeys,
+                        slot = KeySlot.OVERRIDE,
+                        nav = nav,
+                        emptyText = "None yet. Universal override keys (in Settings) work for every profile.",
+                        qrTitle = "${draft.name.ifBlank { "TapLock" }} override",
+                        onRemove = { key -> update { p -> p.copy(overrideKeys = p.overrideKeys.filterNot { it.id == key.id }) } },
+                        onCreate = { key -> update { it.copy(overrideKeys = it.overrideKeys + key) }; true },
+                    )
                 }
 
                 SectionCard(
@@ -277,8 +306,8 @@ private fun LockedNotice(name: String) {
             )
             Spacer(Modifier.width(12.dp))
             Text(
-                "$name is on, so you can only add apps and websites to block. Removing them or changing " +
-                    "anything else has to wait until it's off.",
+                "$name is on, so you can only add apps and websites to block. To remove them or change " +
+                    "anything else, wait until it's off or scan an override key.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
@@ -311,65 +340,6 @@ private fun UnlockMethodPicker(selected: UnlockMethod, onSelect: (UnlockMethod) 
                 }
             }
         }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun KeysEditor(draft: Profile, nav: Nav) {
-    val context = LocalContext.current
-    val nfcAvailable = NfcHelper.isAvailable(context)
-    Text("Paired keys", style = MaterialTheme.typography.titleSmall)
-    if (draft.keys.isEmpty()) {
-        Text(
-            "No keys yet. Any paired key can also start this profile with a scan.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-    draft.keys.forEach { key ->
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            KeyIcon(key.type)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(key.name, style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    if (key.type == KeyType.NFC) "NFC tag · ${key.value.takeLast(8)}" else "QR / barcode",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (key.type == KeyType.NFC && Engine.isRandomNfcUid(key.value)) {
-                    Text(
-                        "Changes its ID on every tap, so it will never unlock. Remove it.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
-            if (key.type == KeyType.QR) {
-                IconButton(onClick = { nav.push(Route.ShowQr(key.value, "${draft.name.ifBlank { "TapLock" }} · ${key.name}")) }) {
-                    Icon(Icons.Filled.Share, contentDescription = "Show or print")
-                }
-            }
-            IconButton(onClick = { nav.updateDraft { p -> p.copy(keys = p.keys.filterNot { it.id == key.id }) } }) {
-                Icon(Icons.Filled.Close, contentDescription = "Remove key")
-            }
-        }
-    }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (nfcAvailable) {
-            OutlinedButton(onClick = { nav.push(Route.Scan(ScanPurpose.PairNfc)) }) { Text("Pair NFC tag") }
-        }
-        OutlinedButton(onClick = { nav.push(Route.Scan(ScanPurpose.PairQr)) }) { Text("Scan a code") }
-        OutlinedButton(onClick = {
-            val n = draft.keys.count { it.type == KeyType.QR } + 1
-            val key = UnlockKey(UUID.randomUUID().toString(), "QR code $n", KeyType.QR, QrCodes.newKeyValue())
-            nav.updateDraft { it.copy(keys = it.keys + key) }
-            nav.push(Route.ShowQr(key.value, "${draft.name.ifBlank { "TapLock" }} · ${key.name}"))
-        }) { Text("Create QR code") }
-    }
-    if (!nfcAvailable) {
-        Text("This phone has no NFC, so only QR codes and barcodes are available.", style = MaterialTheme.typography.bodySmall)
     }
 }
 

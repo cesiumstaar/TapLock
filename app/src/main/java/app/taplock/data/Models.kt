@@ -74,6 +74,11 @@ data class Profile(
     val domains: List<String> = emptyList(),
     val unlockMethod: UnlockMethod = UnlockMethod.MANUAL,
     val keys: List<UnlockKey> = emptyList(),
+    /**
+     * Keys that override this profile's rules: scanning one lets you end or edit it right away,
+     * even outside the unlock window or with no early unlock. They never start it.
+     */
+    val overrideKeys: List<UnlockKey> = emptyList(),
     /** Timer preselected when starting; null = no timer. */
     val defaultTimerMinutes: Int? = null,
     /** When set, the profile turns itself on during this window. */
@@ -115,7 +120,7 @@ data class Session(
 }
 
 @Serializable
-enum class EndReason { MANUAL, SCAN, TIMER, SCHEDULE_END, EMERGENCY, DELETED }
+enum class EndReason { MANUAL, SCAN, TIMER, SCHEDULE_END, EMERGENCY, DELETED, OVERRIDE }
 
 @Serializable
 data class SessionRecord(
@@ -139,6 +144,17 @@ data class AppSettings(
     val userName: String = "",
     val userPhone: String = "",
     val userEmail: String = "",
+    /** Universal override keys: they work like every profile's override keys. */
+    val masterKeys: List<UnlockKey> = emptyList(),
+)
+
+/** After an override key is scanned: until [until], the covered profiles can be ended or edited freely. */
+@Serializable
+data class OverridePass(
+    val until: Long,
+    /** True for a universal key: covers every profile. */
+    val all: Boolean = false,
+    val profileIds: Set<String> = emptySet(),
 )
 
 /** How many times [target] (an app package, or "web:<domain>") was blocked by a profile on [date]. */
@@ -165,6 +181,7 @@ data class AppData(
     val emergency: EmergencyState = EmergencyState(),
     val urges: List<UrgeCount> = emptyList(),
     val settings: AppSettings = AppSettings(),
+    val overridePass: OverridePass? = null,
 ) {
     fun profile(id: String): Profile? = profiles.firstOrNull { it.id == id }
     fun session(profileId: String): Session? = sessions.firstOrNull { it.profileId == profileId }

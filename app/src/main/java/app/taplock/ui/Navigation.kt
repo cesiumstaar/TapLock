@@ -12,11 +12,14 @@ import java.util.UUID
 
 enum class ScanPurpose { Toggle, PairNfc, PairQr }
 
+/** Which list a newly paired key goes into. */
+enum class KeySlot { UNLOCK, OVERRIDE, UNIVERSAL }
+
 sealed interface Route {
     data object Home : Route
     data class Edit(val isNew: Boolean) : Route
     data object PickApps : Route
-    data class Scan(val purpose: ScanPurpose) : Route
+    data class Scan(val purpose: ScanPurpose, val slot: KeySlot = KeySlot.UNLOCK) : Route
     data class ShowQr(val value: String, val title: String) : Route
     data object Emergency : Route
 }

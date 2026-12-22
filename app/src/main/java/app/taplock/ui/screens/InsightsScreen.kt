@@ -540,4 +540,5 @@ private fun reasonLabel(r: EndReason) = when (r) {
     EndReason.SCHEDULE_END -> "schedule ended"
     EndReason.EMERGENCY -> "emergency unblock"
     EndReason.DELETED -> "profile deleted"
+    EndReason.OVERRIDE -> "override key"
 }

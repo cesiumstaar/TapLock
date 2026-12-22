@@ -263,6 +263,54 @@ class EngineTest {
     }
 
     @Test
+    fun overrideKeysEndOrEditAnythingForFiveMinutes() {
+        val override = UnlockKey("o1", "Drawer tag", KeyType.NFC, "04FFEE01")
+        val universal = UnlockKey("u1", "Safe code", KeyType.QR, "taplock://key/universal")
+        // Unlocks only on Fridays, and the "Rest" profile can't be ended early at all.
+        val work = profile {
+            copy(overrideKeys = listOf(override), unlockWindow = TimeWindow(days = setOf(5), startMinute = 0, endMinute = 22 * 60))
+        }
+        val rest = Profile(id = "p2", name = "Rest", apps = setOf("com.x"), unlockMethod = UnlockMethod.NONE, defaultTimerMinutes = 60)
+        var d = AppData(profiles = listOf(work, rest))
+        d = Engine.startSession(d, "p1", at(21, 9), zone, StartSource.MANUAL, null).data
+        d = Engine.startSession(d, "p2", at(21, 9), zone, StartSource.MANUAL, 60).data
+        val t = at(21, 9, 10) // Monday
+
+        // Normal rules hold: wrong day, and "Rest" has no early unlock.
+        assertFalse(Engine.handleScan(d, KeyType.NFC, nfcKey.value, t, zone).ok)
+        assertFalse(Engine.stopManually(d, "p2", t, zone).ok)
+
+        // The profile's override key opens a pass for that profile only; it starts and stops nothing by itself.
+        val scanned = Engine.handleScan(d, KeyType.NFC, "04FFEE01", t, zone)
+        assertTrue(scanned.ok)
+        assertEquals(2, scanned.data.sessions.size)
+        assertTrue(Engine.overrideCovers(scanned.data, "p1", t))
+        assertFalse(Engine.overrideCovers(scanned.data, "p2", t))
+        // While covered, the profile can be fully edited and turned off despite the unlock window.
+        assertTrue(Engine.saveProfile(scanned.data, work.copy(apps = emptySet(), domains = listOf("x.com"), unlockWindow = null), t, zone).ok)
+        val off = Engine.stopManually(scanned.data, "p1", t, zone)
+        assertTrue(off.message, off.ok)
+        assertEquals(EndReason.OVERRIDE, off.data.history.last().reason)
+
+        // The pass runs out after 5 minutes.
+        val later = Engine.tick(scanned.data, t + 5 * min, zone)
+        assertNull(later.overridePass)
+        assertFalse(Engine.overrideUnlock(later, "p1", t + 5 * min, zone).ok)
+
+        // A universal key can't be added while profiles run...
+        assertFalse(Engine.setMasterKeys(d, listOf(universal), t).ok)
+        // ...but once there, it covers every profile.
+        val withUniversal = d.copy(settings = d.settings.copy(masterKeys = listOf(universal)))
+        val all = Engine.handleScan(withUniversal, KeyType.QR, universal.value, t, zone)
+        assertTrue(Engine.overrideCovers(all.data, "p2", t))
+        val allOff = Engine.overrideUnlockAll(all.data, t, zone)
+        assertTrue(allOff.data.sessions.isEmpty())
+
+        // An override key can't also be an unlock key.
+        assertFalse(Engine.validate(work.copy(overrideKeys = listOf(nfcKey))).isEmpty())
+    }
+
+    @Test
     fun randomNfcIdsAreRejected() {
         assertTrue(Engine.isRandomNfcUid("0803BB5E")) // bank/transit card style random ID
         assertFalse(Engine.isRandomNfcUid("04A1B2C3D4E580")) // NTAG 7-byte UID

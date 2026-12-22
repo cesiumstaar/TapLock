@@ -237,6 +237,14 @@ class BlockActivity : ComponentActivity() {
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     if (profile != null && session != null) {
+                        if (Engine.overrideCovers(data, profile.id, now)) {
+                            Button(
+                                onClick = { Actions.overrideUnlock(profile.id) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp),
+                            ) { Text("Override: turn off ${profile.name}") }
+                        }
                         val opensLeft = Engine.tempOpensLeft(profile, session)
                         if (opensLeft > 0) {
                             FilledTonalButton(

@@ -44,9 +44,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.taplock.core.Actions
 import app.taplock.data.KeyType
+import app.taplock.data.Repository
 import app.taplock.data.UnlockKey
 import app.taplock.nfc.NfcBus
 import app.taplock.nfc.NfcHelper
+import app.taplock.ui.KeySlot
 import app.taplock.ui.Nav
 import app.taplock.ui.ScanPurpose
 import app.taplock.ui.UiEvents
@@ -63,7 +65,7 @@ import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ScanScreen(nav: Nav, purpose: ScanPurpose) {
+fun ScanScreen(nav: Nav, purpose: ScanPurpose, slot: KeySlot = KeySlot.UNLOCK) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val nfcAvailable = NfcHelper.isAvailable(context)
@@ -80,21 +82,53 @@ fun ScanScreen(nav: Nav, purpose: ScanPurpose) {
                 nav.pop()
             }
             ScanPurpose.PairNfc, ScanPurpose.PairQr -> {
-                val d = nav.draft ?: return
-                if (d.keys.any { it.type == type && it.value == value }) {
-                    UiEvents.post("That one is already paired")
+                val data = Repository.state.value
+                val d = nav.draft
+                if (slot != KeySlot.UNIVERSAL && d == null) return
+                fun List<UnlockKey>.has() = any { it.type == type && it.value == value }
+                val existing = when (slot) {
+                    KeySlot.UNLOCK -> d!!.keys
+                    KeySlot.OVERRIDE -> d!!.overrideKeys
+                    KeySlot.UNIVERSAL -> data.settings.masterKeys
+                }
+                val overrideKeys = data.settings.masterKeys + data.profiles.flatMap { it.overrideKeys } + d?.overrideKeys.orEmpty()
+                val unlockKeys = data.profiles.flatMap { it.keys } + d?.keys.orEmpty()
+                val problem = when {
+                    existing.has() -> "That one is already paired"
+                    slot == KeySlot.UNLOCK && overrideKeys.has() -> "That one is an override key, so it can't also be a normal unlock key"
+                    slot != KeySlot.UNLOCK && unlockKeys.has() -> "That one already unlocks a profile. Use a different tag or code for overrides"
+                    else -> null
+                }
+                if (problem != null) {
+                    UiEvents.post(problem)
                     nav.pop()
                     return
                 }
                 busy = true
-                val n = d.keys.count { it.type == type } + 1
+                val n = existing.count { it.type == type } + 1
+                val prefix = when (slot) {
+                    KeySlot.UNLOCK -> ""
+                    KeySlot.OVERRIDE -> "Override "
+                    KeySlot.UNIVERSAL -> "Universal "
+                }
                 val key = UnlockKey(
                     UUID.randomUUID().toString(),
-                    if (type == KeyType.NFC) "NFC tag $n" else "Code $n",
+                    prefix + if (type == KeyType.NFC) "NFC tag $n" else "code $n".replaceFirstChar { if (prefix.isEmpty()) it.uppercase() else it.toString() },
                     type,
                     value,
                 )
-                nav.updateDraft { it.copy(keys = it.keys + key) }
+                when (slot) {
+                    KeySlot.UNLOCK -> nav.updateDraft { it.copy(keys = it.keys + key) }
+                    KeySlot.OVERRIDE -> nav.updateDraft { it.copy(overrideKeys = it.overrideKeys + key) }
+                    KeySlot.UNIVERSAL -> {
+                        val out = Actions.setMasterKeys(existing + key)
+                        if (!out.ok) {
+                            UiEvents.post(out.message)
+                            nav.pop()
+                            return
+                        }
+                    }
+                }
                 if (type == KeyType.NFC && writeLink && tag != null) {
                     scope.launch {
                         val ok = withContext(Dispatchers.IO) { NfcHelper.writeLink(tag) }
@@ -125,8 +159,8 @@ fun ScanScreen(nav: Nav, purpose: ScanPurpose) {
                     Text(
                         when (purpose) {
                             ScanPurpose.Toggle -> "Scan to lock or unlock"
-                            ScanPurpose.PairNfc -> "Pair an NFC tag"
-                            ScanPurpose.PairQr -> "Pair a QR code or barcode"
+                            ScanPurpose.PairNfc -> if (slot == KeySlot.UNLOCK) "Pair an NFC tag" else "Pair an override tag"
+                            ScanPurpose.PairQr -> if (slot == KeySlot.UNLOCK) "Pair a QR code or barcode" else "Pair an override code"
                         },
                     )
                 },

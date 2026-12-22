@@ -171,6 +171,10 @@ fun HomeScreen(data: AppData, now: Long, accessibilityOn: Boolean, nav: Nav) {
                 }
             }
 
+            if (Engine.overrideActive(data, now)) {
+                item { OverrideBanner(data, now) }
+            }
+
             item {
                 ScanCard(nfcAvailable = NfcHelper.isAvailable(context)) { nav.push(Route.Scan(ScanPurpose.Toggle)) }
             }
@@ -178,7 +182,11 @@ fun HomeScreen(data: AppData, now: Long, accessibilityOn: Boolean, nav: Nav) {
             if (active.isNotEmpty()) {
                 item { SectionHeader("On now") }
                 items(active, key = { it.second.id }) { (p, s) ->
-                    ActiveSessionCard(p, s, now, onScan = { nav.push(Route.Scan(ScanPurpose.Toggle)) })
+                    ActiveSessionCard(
+                        p, s, now,
+                        covered = Engine.overrideCovers(data, p.id, now),
+                        onScan = { nav.push(Route.Scan(ScanPurpose.Toggle)) },
+                    )
                 }
             }
 
@@ -303,7 +311,7 @@ private fun ScanCard(nfcAvailable: Boolean, onScan: () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ActiveSessionCard(p: Profile, s: Session, now: Long, onScan: () -> Unit) {
+private fun ActiveSessionCard(p: Profile, s: Session, now: Long, covered: Boolean, onScan: () -> Unit) {
     val context = LocalContext.current
     Card(
         shape = MaterialTheme.shapes.large,
@@ -375,10 +383,13 @@ private fun ActiveSessionCard(p: Profile, s: Session, now: Long, onScan: () -> U
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                when (p.unlockMethod) {
+                when {
+                    covered -> Button(onClick = { UiEvents.post(Actions.overrideUnlock(p.id).message) }) { Text("Turn off now") }
+                    else -> when (p.unlockMethod) {
                     UnlockMethod.MANUAL -> Button(onClick = { UiEvents.post(Actions.stop(p.id).message) }) { Text("Stop") }
                     UnlockMethod.NONE -> Pill("No early unlock", icon = Icons.Filled.Lock)
                     else -> Button(onClick = onScan) { Text("Scan to unlock") }
+                    }
                 }
                 if (s.onBreak) {
                     FilledTonalButton(onClick = { UiEvents.post(Actions.endBreak(p.id).message) }) { Text("End break") }
@@ -387,6 +398,47 @@ private fun ActiveSessionCard(p: Profile, s: Session, now: Long, onScan: () -> U
                         Text("Break · ${Fmt.duration(Engine.breakRemainingMs(p, s, now))}")
                     }
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OverrideBanner(data: AppData, now: Long) {
+    val pass = data.overridePass ?: return
+    val covered = data.sessions.filter { Engine.overrideCovers(data, it.profileId, now) }
+    val what = if (pass.all) "any profile" else pass.profileIds.mapNotNull { data.profile(it)?.name }.joinToString(" and ")
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconBadge(
+                    ImageVector.vectorResource(R.drawable.ic_key),
+                    container = MaterialTheme.colorScheme.tertiary,
+                    tint = MaterialTheme.colorScheme.onTertiary,
+                )
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .padding(start = 12.dp),
+                ) {
+                    Text("Override is on", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "${Fmt.countdown(pass.until - now)} left to turn off or edit $what",
+                        style = MaterialTheme.typography.bodySmall.merge(Tabular),
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    )
+                }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (covered.isNotEmpty()) {
+                    val label = if (covered.size == 1) "Turn off ${data.profile(covered[0].profileId)?.name}" else "Turn off all ${covered.size}"
+                    Button(onClick = { UiEvents.post(Actions.overrideUnlockAll().message) }) { Text(label) }
+                }
+                TextButton(onClick = { Actions.endOverride() }) { Text("Done") }
             }
         }
     }

@@ -6,6 +6,7 @@ import app.taplock.data.Profile
 import app.taplock.data.Repository
 import app.taplock.data.StartSource
 import app.taplock.data.ThemeMode
+import app.taplock.data.UnlockKey
 import java.time.ZoneId
 
 /** Applies [Engine] rules to the shared [Repository] using the real clock. */
@@ -53,6 +54,16 @@ object Actions {
     fun saveProfile(profile: Profile) = perform { Engine.saveProfile(it, profile, now(), zone()) }
 
     fun deleteProfile(profileId: String) = perform { Engine.deleteProfile(it, profileId) }
+
+    fun overrideUnlock(profileId: String) = perform { Engine.overrideUnlock(it, profileId, now(), zone()) }
+
+    fun overrideUnlockAll() = perform { Engine.overrideUnlockAll(it, now(), zone()) }
+
+    fun endOverride() {
+        Repository.update { Engine.endOverride(it) }
+    }
+
+    fun setMasterKeys(keys: List<UnlockKey>) = perform { Engine.setMasterKeys(it, keys, now()) }
 
     fun setTheme(mode: ThemeMode) {
         Repository.update { it.copy(settings = it.settings.copy(theme = mode)) }

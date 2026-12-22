@@ -108,6 +108,7 @@ fun HomeScreen(data: AppData, now: Long, accessibilityOn: Boolean, nav: Nav) {
         notificationsGranted = it
     }
     val active = data.sessions.mapNotNull { s -> data.profile(s.profileId)?.let { it to s } }
+    val notificationAccess = rememberNotificationAccess()
     val nfcOff = NfcHelper.isAvailable(context) && !NfcHelper.isEnabled(context) &&
         data.profiles.any { p -> p.keys.any { it.type == KeyType.NFC } }
 
@@ -164,7 +165,7 @@ fun HomeScreen(data: AppData, now: Long, accessibilityOn: Boolean, nav: Nav) {
                     ) { notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
                 }
             }
-            if (data.profiles.any { it.blockPrivateBrowsing } && !PrivateTabsListener.isEnabled(context)) {
+            if (data.profiles.any { it.blockPrivateBrowsing } && !notificationAccess) {
                 item {
                     NoticeCard(
                         icon = Icons.Filled.Notifications,

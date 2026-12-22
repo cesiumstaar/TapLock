@@ -21,6 +21,7 @@ class PrivateTabsListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         instance = this
+        connectedAt = System.currentTimeMillis()
         BlockerService.instance?.checkPrivateTabs()
     }
 
@@ -37,6 +38,11 @@ class PrivateTabsListener : NotificationListenerService() {
 
         @Volatile
         var instance: PrivateTabsListener? = null
+            private set
+
+        /** When notification access last connected (e.g. the user just turned it on). */
+        @Volatile
+        var connectedAt = 0L
             private set
 
         /** Chromium browsers post this notification (tag "incognito_tabs_open", channel "incognito"). */

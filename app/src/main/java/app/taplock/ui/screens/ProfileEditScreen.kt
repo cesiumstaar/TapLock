@@ -306,13 +306,7 @@ fun ProfileEditScreen(nav: Nav, isNew: Boolean, data: AppData) {
 @Composable
 private fun NotificationAccessHint() {
     val context = LocalContext.current
-    val granted by produceState(PrivateTabsListener.isEnabled(context)) {
-        while (true) {
-            value = PrivateTabsListener.isEnabled(context)
-            delay(1000)
-        }
-    }
-    if (granted) return
+    if (rememberNotificationAccess()) return
     Card(
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
@@ -328,6 +322,19 @@ private fun NotificationAccessHint() {
             Button(onClick = { PrivateTabsListener.openSettings(context) }) { Text("Allow notification access") }
         }
     }
+}
+
+/** Whether TapLock has notification access, re-checked every second (it changes in Settings). */
+@Composable
+fun rememberNotificationAccess(): Boolean {
+    val context = LocalContext.current
+    val granted by produceState(PrivateTabsListener.isEnabled(context)) {
+        while (true) {
+            value = PrivateTabsListener.isEnabled(context)
+            delay(1000)
+        }
+    }
+    return granted
 }
 
 @Composable

@@ -19,9 +19,11 @@ import app.taplock.R
 import app.taplock.core.Actions
 import app.taplock.core.AppCatalog
 import app.taplock.core.Engine
+import app.taplock.core.StrictGuard
 import app.taplock.core.Urges
 import app.taplock.data.Repository
 import app.taplock.ui.BlockActivity
+import app.taplock.ui.MainActivity
 
 /**
  * Watches which app is in the foreground (via Android's Accessibility API) and covers
@@ -35,8 +37,12 @@ class BlockerService : AccessibilityService() {
     private var lastBlockPkg: String? = null
     private var lastBlockAt = 0L
     private var lastContentCheck = 0L
+    private var lastGrantedReturn = 0L
     private var redirectPkg: String? = null
     private var redirectUntil = 0L
+
+    /** Class of the settings screen in front (dialogs keep the screen under them); see [StrictGuard]. */
+    private var settingsScreen: String? = null
 
     /**
      * What was in front at the last check: a package, or "web:<domain>" in a browser. A block only
@@ -76,6 +82,12 @@ class BlockerService : AccessibilityService() {
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 if (isTransient(pkg)) return
+                if (!isGuardedSystemScreen(pkg)) {
+                    settingsScreen = null
+                } else {
+                    val cls = event.className?.toString()
+                    if (cls == null || !StrictGuard.isOverlay(cls)) settingsScreen = cls
+                }
                 currentPkg = pkg
                 evaluate(pkg)
             }
@@ -120,6 +132,25 @@ class BlockerService : AccessibilityService() {
         val now = System.currentTimeMillis()
 
         if (Engine.strictActive(data) && isGuardedSystemScreen(pkg) && windowMentionsTapLock()) {
+            val verdict = StrictGuard.verdict(
+                settingsScreen,
+                notificationAccessOn = PrivateTabsListener.isEnabled(this),
+                justGranted = now - PrivateTabsListener.connectedAt < JUST_GRANTED_MS,
+            )
+            if (verdict != StrictGuard.Verdict.GUARD) Log.d(TAG, "Strict mode lets $settingsScreen through: $verdict")
+            if (verdict == StrictGuard.Verdict.ALLOW) return
+            if (verdict == StrictGuard.Verdict.GRANTED) {
+                if (now - lastGrantedReturn > JUST_GRANTED_MS) {
+                    lastGrantedReturn = now
+                    Toast.makeText(this, R.string.notification_access_granted_toast, Toast.LENGTH_SHORT).show()
+                    startActivity(
+                        Intent(this, MainActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+                    )
+                }
+                return
+            }
+            Log.d(TAG, "Strict mode guards settings screen $settingsScreen")
             performGlobalAction(GLOBAL_ACTION_BACK)
             performGlobalAction(GLOBAL_ACTION_HOME)
             if (now - lastBlockAt > 1500) {
@@ -373,6 +404,7 @@ class BlockerService : AccessibilityService() {
         private const val BLANK_PAGE = "about:blank"
         private const val PRIVATE_RETRY_MS = 3_000L
         private const val BLOCK_SCREEN_CHECK_MS = 800L
+        private const val JUST_GRANTED_MS = 15_000L
 
         /** Chromium-based browsers open their native new tab page for chrome://newtab. */
         private val CHROMIUM_BROWSERS = setOf(

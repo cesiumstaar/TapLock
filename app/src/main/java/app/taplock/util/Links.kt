@@ -8,7 +8,7 @@ import android.widget.Toast
 
 /** Where TapLock lives online. Leave [REPO] blank to hide the GitHub links. */
 object Links {
-    const val REPO = ""
+    const val REPO = "https://github.com/cesiumstaar/TapLock"
 
     val hasRepo: Boolean get() = REPO.isNotBlank()
 

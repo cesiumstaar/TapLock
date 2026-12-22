@@ -1,6 +1,7 @@
 package app.taplock.service
 
 import android.accessibilityservice.AccessibilityService
+import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -8,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
@@ -129,7 +131,7 @@ class BlockerService : AccessibilityService() {
 
         val hit = Engine.blockingHit(data, pkg, now, AppCatalog.essentials(this))
         if (hit != null) {
-            noteBlocked(hit.profile.id, pkg)
+            noteBlocked(hit.profile.id, pkg, pkg)
             block(pkg, hit.profile.id, null)
             return
         }
@@ -143,7 +145,7 @@ class BlockerService : AccessibilityService() {
         val domainHit = Engine.domainHit(data, host, pkg, now)
             ?: return noteAllowed(Engine.normalizeDomain(host)?.let(Urges::webTarget) ?: pkg)
         val domain = domainHit.domain ?: Engine.normalizeDomain(host)
-        noteBlocked(domainHit.profile.id, domain?.let(Urges::webTarget) ?: pkg)
+        noteBlocked(domainHit.profile.id, domain?.let(Urges::webTarget) ?: pkg, pkg)
         if (!redirectBlockedTab(pkg, urlBars, domainHit.profile.id, domain)) {
             block(pkg, domainHit.profile.id, domain)
         }
@@ -200,7 +202,7 @@ class BlockerService : AccessibilityService() {
         Log.d(TAG, "Redirect blocked tab in $pkg ($domain): ${if (done) "ok" else "failed, leaving browser"}")
         if (done) {
             handler.postDelayed({
-                startActivity(BlockActivity.intent(this, pkg, profileId, domain, returnToApp = true))
+                showBlockScreen(BlockActivity.intent(this, pkg, profileId, domain, returnToApp = true))
             }, 250)
         } else {
             redirectUntil = 0
@@ -212,8 +214,12 @@ class BlockerService : AccessibilityService() {
         if (!isTransient(target)) lastTarget = target // the shade or a keyboard doesn't count as switching
     }
 
-    private fun noteBlocked(profileId: String, target: String) {
-        if (target != lastTarget) Actions.recordUrge(profileId, target)
+    /** A blocked attempt on [target] in [pkg]: counts an urge and says so, once per attempt. */
+    private fun noteBlocked(profileId: String, target: String, pkg: String) {
+        if (target != lastTarget) {
+            Actions.recordUrge(profileId, target)
+            Notifications.blocked(this, Repository.state.value, profileId, pkg, target)
+        }
         lastTarget = target
     }
 
@@ -222,8 +228,28 @@ class BlockerService : AccessibilityService() {
         if (pkg == lastBlockPkg && now - lastBlockAt < 1000) return
         lastBlockPkg = pkg
         lastBlockAt = now
-        performGlobalAction(GLOBAL_ACTION_HOME)
-        startActivity(BlockActivity.intent(this, pkg, profileId, domain, privateTabs = privateTabs))
+        // Cover the app right away (no trip through the home screen, which looked like a crash).
+        val intent = BlockActivity.intent(this, pkg, profileId, domain, privateTabs = privateTabs)
+        val startedAt = SystemClock.uptimeMillis()
+        showBlockScreen(intent)
+        // If the phone refused to open the block screen over the app, leave the app and try again.
+        handler.postDelayed({
+            if (BlockActivity.resumedAt < startedAt && currentPkg == pkg) {
+                Log.d(TAG, "Block screen didn't open over $pkg; going home first")
+                performGlobalAction(GLOBAL_ACTION_HOME)
+                showBlockScreen(intent)
+            }
+        }, BLOCK_SCREEN_CHECK_MS)
+    }
+
+    /** Opens the block screen with a quick fade, so it reads as TapLock stepping in. */
+    private fun showBlockScreen(intent: Intent) {
+        val fade = ActivityOptions.makeCustomAnimation(this, android.R.anim.fade_in, android.R.anim.fade_out)
+        try {
+            startActivity(intent, fade.toBundle())
+        } catch (e: Exception) {
+            Log.w(TAG, "Couldn't open the block screen", e)
+        }
     }
 
     // ---------------------------------------------------------------- private tabs
@@ -258,11 +284,16 @@ class BlockerService : AccessibilityService() {
         if (closed) privateClosedAt[pkg] = now
         val inFront = onScreen || currentPkg == pkg
         Log.d(TAG, "Private tabs in $pkg (in front: $inFront, closed: $closed)")
-        if (!inFront || (!closed && !onScreen)) return
-        noteBlocked(hit.profile.id, Urges.PRIVATE_TARGET)
+        if (!inFront) {
+            // Closed in the background (e.g. a profile just started): still say what happened.
+            if (closed) Notifications.blocked(this, data, hit.profile.id, pkg, Urges.PRIVATE_TARGET)
+            return
+        }
+        if (!closed && !onScreen) return
+        noteBlocked(hit.profile.id, Urges.PRIVATE_TARGET, pkg)
         if (closed) {
             handler.postDelayed({
-                startActivity(BlockActivity.intent(this, pkg, hit.profile.id, null, returnToApp = true, privateTabs = true))
+                showBlockScreen(BlockActivity.intent(this, pkg, hit.profile.id, null, returnToApp = true, privateTabs = true))
             }, 500)
         } else {
             block(pkg, hit.profile.id, null, privateTabs = true)
@@ -341,6 +372,7 @@ class BlockerService : AccessibilityService() {
         private const val REDIRECT_WINDOW_MS = 2_500L
         private const val BLANK_PAGE = "about:blank"
         private const val PRIVATE_RETRY_MS = 3_000L
+        private const val BLOCK_SCREEN_CHECK_MS = 800L
 
         /** Chromium-based browsers open their native new tab page for chrome://newtab. */
         private val CHROMIUM_BROWSERS = setOf(

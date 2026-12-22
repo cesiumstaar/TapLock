@@ -3,6 +3,7 @@ package app.taplock.ui
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -97,6 +98,7 @@ class BlockActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        resumedAt = SystemClock.uptimeMillis()
         // Tapping a paired tag right on the block screen unlocks without opening TapLock.
         NfcHelper.enableReader(this) { tag ->
             NfcBus.dispatch(tag, notify = { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }, allowOverride = false)
@@ -306,6 +308,11 @@ class BlockActivity : ComponentActivity() {
     }
 
     companion object {
+        /** When the block screen last came to the front ([SystemClock.uptimeMillis]). */
+        @Volatile
+        var resumedAt = 0L
+            private set
+
         private const val EXTRA_PKG = "pkg"
         private const val EXTRA_PROFILE = "profile"
         private const val EXTRA_DOMAIN = "domain"
@@ -328,7 +335,7 @@ class BlockActivity : ComponentActivity() {
                 .putExtra(EXTRA_PRIVATE, privateTabs)
                 .addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS or Intent.FLAG_ACTIVITY_NO_ANIMATION,
+                        Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS,
                 )
     }
 }

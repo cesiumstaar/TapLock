@@ -96,6 +96,7 @@ object NfcBus {
         val uid = NfcHelper.uid(tag)
         Log.d("TapLockNfc", "Tag tapped: uid=$uid techs=${tag.techList.joinToString { it.substringAfterLast('.') }}")
         if (NfcHelper.hasRandomUid(tag)) {
+            CardProbe.logAsync(tag)
             notify(NfcHelper.RANDOM_UID_MESSAGE)
             return
         }

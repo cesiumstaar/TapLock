@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- shackle -->
+    <path
+        android:pathData="M43,51 V43 A11,11 0 0 1 65,43 V51"
+        android:strokeWidth="6"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <!-- body with keyhole -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M40,50 H68 A4,4 0 0 1 72,54 V73 A4,4 0 0 1 68,77 H40 A4,4 0 0 1 36,73 V54 A4,4 0 0 1 40,50 Z M54,57.5 A4,4 0 0 0 52,65 V69 H56 V65 A4,4 0 0 0 54,57.5 Z" />
+    <!-- tap waves -->
+    <path
+        android:pathData="M76,45 A12,12 0 0 1 76,63"
+        android:strokeWidth="3.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M81,39 A20,20 0 0 1 81,69"
+        android:strokeWidth="3.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeAlpha="0.7"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+</vector>

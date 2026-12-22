@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">TapLock</string>
+    <string name="accessibility_description">TapLock uses this to see which app is open, so it can cover the apps and websites you chose to block. It reads browser address bars only to block websites, and in strict mode it checks Settings screens for TapLock so they can\'t be used to switch it off. Nothing is collected or sent anywhere.</string>
+    <string name="strict_blocked_toast">Strict mode is on — TapLock can\'t be changed right now</string>
+</resources>

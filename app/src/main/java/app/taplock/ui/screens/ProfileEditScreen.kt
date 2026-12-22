@@ -1,0 +1,366 @@
+package app.taplock.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import app.taplock.core.Actions
+import app.taplock.core.Engine
+import app.taplock.data.KeyType
+import app.taplock.data.Profile
+import app.taplock.data.TimeWindow
+import app.taplock.data.UnlockKey
+import app.taplock.data.UnlockMethod
+import app.taplock.nfc.NfcHelper
+import app.taplock.ui.Nav
+import app.taplock.ui.Route
+import app.taplock.ui.ScanPurpose
+import app.taplock.ui.UiEvents
+import app.taplock.util.Fmt
+import app.taplock.util.QrCodes
+import java.util.UUID
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProfileEditScreen(nav: Nav, isNew: Boolean) {
+    val draft = nav.draft ?: return
+    var confirmDelete by remember { mutableStateOf(false) }
+    val update: ((Profile) -> Profile) -> Unit = { nav.updateDraft(it) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(if (isNew) "New profile" else "Edit profile") },
+                navigationIcon = { BackButton { nav.pop() } },
+                actions = {
+                    TextButton(onClick = {
+                        val current = nav.draft ?: return@TextButton
+                        val out = Actions.saveProfile(current)
+                        UiEvents.post(out.message)
+                        if (out.ok) nav.pop()
+                    }) { Text("Save") }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            OutlinedTextField(
+                value = draft.name,
+                onValueChange = { v -> update { it.copy(name = v) } },
+                label = { Text("Name (e.g. Work, Study, Bedtime)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            SectionCard("What to block") {
+                ListItem(
+                    headlineContent = { Text(if (draft.allowMode) "Apps that stay usable" else "Apps to block") },
+                    supportingContent = { Text("${draft.apps.size} selected") },
+                    trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                    modifier = Modifier.selectable(selected = false, onClick = { nav.push(Route.PickApps) }),
+                )
+                SwitchRow(
+                    "Allow mode",
+                    "Block every app except the selected ones. Phone, keyboard, launcher and Settings always work.",
+                    draft.allowMode,
+                ) { on -> update { it.copy(allowMode = on) } }
+                DomainEditor(draft.domains) { list -> update { it.copy(domains = list) } }
+            }
+
+            SectionCard("How it unlocks", "What it takes to end a session early.") {
+                UnlockMethodPicker(draft.unlockMethod) { m -> update { it.copy(unlockMethod = m) } }
+                KeysEditor(draft, nav)
+            }
+
+            SectionCard("Timer", "Preselected when you start this profile. Sessions end by themselves when it runs out.") {
+                ChoiceChips(
+                    listOf<Pair<Int?, String>>(null to "None") + listOf(15, 30, 60, 120, 240, 480).map { it to Fmt.minutes(it) },
+                    draft.defaultTimerMinutes,
+                ) { m -> update { it.copy(defaultTimerMinutes = m) } }
+            }
+
+            SectionCard("Schedule", "Turns this profile on automatically during these hours.") {
+                WindowEditor("Turn on automatically", draft.schedule, TimeWindow()) { w ->
+                    update { it.copy(schedule = w) }
+                }
+            }
+
+            SectionCard(
+                "Unlock window",
+                "Optional: your NFC tag, QR code or Stop button only work during these hours. Outside them, the block holds.",
+            ) {
+                WindowEditor(
+                    "Limit when unlocking works",
+                    draft.unlockWindow,
+                    TimeWindow(days = (1..7).toSet(), startMinute = 18 * 60, endMinute = 22 * 60),
+                ) { w -> update { it.copy(unlockWindow = w) } }
+            }
+
+            SectionCard("Breaks", "Pause blocking for a while without ending the session. No tag needed.") {
+                SwitchRow("Allow breaks", null, draft.breakAllowanceMinutes > 0) { on ->
+                    update { it.copy(breakAllowanceMinutes = if (on) 15 else 0) }
+                }
+                if (draft.breakAllowanceMinutes > 0) {
+                    Text("Break time per session", style = MaterialTheme.typography.bodyMedium)
+                    ChoiceChips(listOf(5, 10, 15, 20, 30).map { it to Fmt.minutes(it) }, draft.breakAllowanceMinutes) { m ->
+                        update { it.copy(breakAllowanceMinutes = m) }
+                    }
+                    SwitchRow("Split into several breaks", "Unused break time can be used later in the session", draft.allowMultipleBreaks) { on ->
+                        update { it.copy(allowMultipleBreaks = on) }
+                    }
+                }
+            }
+
+            SectionCard(
+                "Temporary opens",
+                "Let yourself open a blocked app briefly a few times per session — e.g. 3 × 5 minutes.",
+            ) {
+                ChoiceChips(listOf(0 to "Off", 1 to "1×", 2 to "2×", 3 to "3×", 5 to "5×"), draft.tempOpenCount) { n ->
+                    update { it.copy(tempOpenCount = n) }
+                }
+                if (draft.tempOpenCount > 0) {
+                    ChoiceChips(listOf(1, 3, 5, 10, 15).map { it to Fmt.minutes(it) }, draft.tempOpenMinutes) { m ->
+                        update { it.copy(tempOpenMinutes = m) }
+                    }
+                }
+            }
+
+            SectionCard("Strict mode") {
+                SwitchRow(
+                    "Strict mode",
+                    "While this profile is on, TapLock blocks the Settings screens that could switch it off or uninstall it. Emergency unblocks still work.",
+                    draft.strictMode,
+                ) { on -> update { it.copy(strictMode = on) } }
+            }
+
+            val problems = Engine.validate(draft)
+            if (problems.isNotEmpty() && (draft.name.isNotBlank() || !isNew)) {
+                Text(
+                    problems.joinToString("\n") { "• $it" },
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+
+            if (!isNew) {
+                OutlinedButton(
+                    onClick = { confirmDelete = true },
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Filled.Delete, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Delete profile")
+                }
+            }
+            Spacer(Modifier.height(32.dp))
+        }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete ${draft.name}?") },
+            text = { Text("Its paired tags and codes will stop working for this profile.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmDelete = false
+                        val out = Actions.deleteProfile(draft.id)
+                        UiEvents.post(out.message)
+                        if (out.ok) nav.pop()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun UnlockMethodPicker(selected: UnlockMethod, onSelect: (UnlockMethod) -> Unit) {
+    val options = listOf(
+        UnlockMethod.NFC to ("NFC tag" to "Tap a paired NFC tag to unlock. Keep it somewhere out of reach."),
+        UnlockMethod.QR to ("QR code or barcode" to "Scan a paired code — print one and put it in another room."),
+        UnlockMethod.NFC_OR_QR to ("NFC tag or QR code" to "Either of your paired keys works."),
+        UnlockMethod.MANUAL to ("Stop button" to "End it from the app any time. Least friction."),
+        UnlockMethod.NONE to ("No early unlock" to "Only the timer or schedule ends it."),
+    )
+    Column {
+        options.forEach { (method, text) ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .selectable(selected = method == selected, onClick = { onSelect(method) })
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = method == selected, onClick = { onSelect(method) })
+                Column {
+                    Text(text.first, style = MaterialTheme.typography.bodyLarge)
+                    Text(text.second, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun KeysEditor(draft: Profile, nav: Nav) {
+    val context = LocalContext.current
+    val nfcAvailable = NfcHelper.isAvailable(context)
+    Text("Paired keys", style = MaterialTheme.typography.titleSmall)
+    if (draft.keys.isEmpty()) {
+        Text(
+            "No keys yet. Any paired key can also start this profile with a scan.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    draft.keys.forEach { key ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            KeyIcon(key.type)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(key.name, style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    if (key.type == KeyType.NFC) "NFC tag · ${key.value.takeLast(8)}" else "QR / barcode",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (key.type == KeyType.NFC && Engine.isRandomNfcUid(key.value)) {
+                    Text(
+                        "Changes its ID on every tap, so it will never unlock. Remove it.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+            if (key.type == KeyType.QR) {
+                IconButton(onClick = { nav.push(Route.ShowQr(key.value, "${draft.name.ifBlank { "TapLock" }} · ${key.name}")) }) {
+                    Icon(Icons.Filled.Share, contentDescription = "Show or print")
+                }
+            }
+            IconButton(onClick = { nav.updateDraft { p -> p.copy(keys = p.keys.filterNot { it.id == key.id }) } }) {
+                Icon(Icons.Filled.Close, contentDescription = "Remove key")
+            }
+        }
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (nfcAvailable) {
+            OutlinedButton(onClick = { nav.push(Route.Scan(ScanPurpose.PairNfc)) }) { Text("Pair NFC tag") }
+        }
+        OutlinedButton(onClick = { nav.push(Route.Scan(ScanPurpose.PairQr)) }) { Text("Scan a code") }
+        OutlinedButton(onClick = {
+            val n = draft.keys.count { it.type == KeyType.QR } + 1
+            val key = UnlockKey(UUID.randomUUID().toString(), "QR code $n", KeyType.QR, QrCodes.newKeyValue())
+            nav.updateDraft { it.copy(keys = it.keys + key) }
+            nav.push(Route.ShowQr(key.value, "${draft.name.ifBlank { "TapLock" }} · ${key.name}"))
+        }) { Text("Create QR code") }
+    }
+    if (!nfcAvailable) {
+        Text("This phone has no NFC, so only QR codes and barcodes are available.", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DomainEditor(domains: List<String>, onChange: (List<String>) -> Unit) {
+    var input by remember { mutableStateOf("") }
+    fun add() {
+        val d = Engine.normalizeDomain(input)
+        if (d == null) {
+            UiEvents.post("That doesn't look like a website (try youtube.com)")
+            return
+        }
+        if (d !in domains) onChange(domains + d)
+        input = ""
+    }
+    Text("Websites", style = MaterialTheme.typography.bodyLarge)
+    Text(
+        "Blocked in Chrome, Firefox, Edge, Brave, Samsung Internet, Opera, DuckDuckGo and Vivaldi. Subdomains are included.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value = input,
+            onValueChange = { input = it },
+            placeholder = { Text("e.g. youtube.com") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { add() }),
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        TextButton(onClick = { add() }, enabled = input.isNotBlank()) { Text("Add") }
+    }
+    if (domains.isNotEmpty()) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            domains.forEach { d ->
+                InputChip(
+                    selected = false,
+                    onClick = { onChange(domains - d) },
+                    label = { Text(d) },
+                    trailingIcon = { Icon(Icons.Filled.Close, contentDescription = "Remove", Modifier.size(18.dp)) },
+                )
+            }
+        }
+    }
+}

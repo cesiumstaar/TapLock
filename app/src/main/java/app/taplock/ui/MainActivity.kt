@@ -143,8 +143,8 @@ private fun TapLockRoot() {
     Box(Modifier.fillMaxSize()) {
         when (val route = nav.current) {
             Route.Home -> HomeScreen(data, now, accessibilityOn, nav)
-            is Route.Edit -> ProfileEditScreen(nav, route.isNew)
-            Route.PickApps -> AppPickerScreen(nav)
+            is Route.Edit -> ProfileEditScreen(nav, route.isNew, data)
+            Route.PickApps -> AppPickerScreen(nav, data)
             is Route.Scan -> ScanScreen(nav, route.purpose)
             is Route.ShowQr -> QrScreen(nav, route.value, route.title)
             Route.Insights -> InsightsScreen(nav, data, now)

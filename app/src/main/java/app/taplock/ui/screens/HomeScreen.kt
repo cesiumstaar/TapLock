@@ -428,7 +428,11 @@ private fun ProfileCard(profile: Profile, active: Boolean, onStart: () -> Unit, 
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.large)
-            .clickable(enabled = !active, onClickLabel = "Edit ${profile.name}", role = Role.Button, onClick = onEdit),
+            .clickable(
+                onClickLabel = if (active) "Add apps to ${profile.name}" else "Edit ${profile.name}",
+                role = Role.Button,
+                onClick = onEdit,
+            ),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

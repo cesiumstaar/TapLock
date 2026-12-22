@@ -29,6 +29,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -60,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import app.taplock.R
 import app.taplock.core.Actions
 import app.taplock.core.Engine
+import app.taplock.data.AppData
 import app.taplock.data.KeyType
 import app.taplock.data.Profile
 import app.taplock.data.TimeWindow
@@ -76,15 +79,18 @@ import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ProfileEditScreen(nav: Nav, isNew: Boolean) {
+fun ProfileEditScreen(nav: Nav, isNew: Boolean, data: AppData) {
     val draft = nav.draft ?: return
+    val saved = data.profile(draft.id)
+    // While the profile is on, it can only get stricter: add apps and websites.
+    val locked = !isNew && saved != null && Engine.editLocked(data, draft.id)
     var confirmDelete by remember { mutableStateOf(false) }
     val update: ((Profile) -> Profile) -> Unit = { nav.updateDraft(it) }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (isNew) "New profile" else "Edit profile") },
+                title = { Text(if (isNew) "New profile" else if (locked) "Add to ${saved?.name}" else "Edit profile") },
                 navigationIcon = { BackButton { nav.pop() } },
                 actions = {
                     TextButton(onClick = {
@@ -106,13 +112,17 @@ fun ProfileEditScreen(nav: Nav, isNew: Boolean) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            OutlinedTextField(
-                value = draft.name,
-                onValueChange = { v -> update { it.copy(name = v) } },
-                label = { Text("Name (e.g. Work, Study, Bedtime)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (locked) {
+                LockedNotice(saved?.name.orEmpty())
+            } else {
+                OutlinedTextField(
+                    value = draft.name,
+                    onValueChange = { v -> update { it.copy(name = v) } },
+                    label = { Text("Name (e.g. Work, Study, Bedtime)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
 
             SectionCard("What to block", icon = Icons.Filled.Lock) {
                 ListItem(
@@ -121,104 +131,110 @@ fun ProfileEditScreen(nav: Nav, isNew: Boolean) {
                     trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
                     modifier = Modifier.selectable(selected = false, onClick = { nav.push(Route.PickApps) }),
                 )
-                SwitchRow(
-                    "Allow mode",
-                    "Block every app except the selected ones. Phone, keyboard, launcher and Settings always work.",
-                    draft.allowMode,
-                ) { on -> update { it.copy(allowMode = on) } }
-                DomainEditor(draft.domains) { list -> update { it.copy(domains = list) } }
-            }
-
-            SectionCard("How it unlocks", "What it takes to end a session early.", icon = ImageVector.vectorResource(R.drawable.ic_key)) {
-                UnlockMethodPicker(draft.unlockMethod) { m -> update { it.copy(unlockMethod = m) } }
-                KeysEditor(draft, nav)
-            }
-
-            SectionCard(
-                "Timer",
-                "Preselected when you start this profile. Sessions end by themselves when it runs out.",
-                icon = ImageVector.vectorResource(R.drawable.ic_timer),
-            ) {
-                ChoiceChips(
-                    listOf<Pair<Int?, String>>(null to "None") + listOf(15, 30, 60, 120, 240, 480).map { it to Fmt.minutes(it) },
-                    draft.defaultTimerMinutes,
-                ) { m -> update { it.copy(defaultTimerMinutes = m) } }
-            }
-
-            SectionCard("Schedule", "Turns this profile on automatically during these hours.", icon = Icons.Filled.DateRange) {
-                WindowEditor("Turn on automatically", draft.schedule, TimeWindow()) { w ->
-                    update { it.copy(schedule = w) }
+                if (!locked) {
+                    SwitchRow(
+                        "Allow mode",
+                        "Block every app except the selected ones. Phone, keyboard, launcher and Settings always work.",
+                        draft.allowMode,
+                    ) { on -> update { it.copy(allowMode = on) } }
+                }
+                DomainEditor(draft.domains, fixed = if (locked) saved?.domains.orEmpty().toSet() else emptySet()) { list ->
+                    update { it.copy(domains = list) }
                 }
             }
 
-            SectionCard(
-                "Unlock window",
-                "Optional: your NFC tag, QR code or Stop button only work during these hours. Outside them, the block holds.",
-                icon = Icons.Filled.DateRange,
-            ) {
-                WindowEditor(
-                    "Limit when unlocking works",
-                    draft.unlockWindow,
-                    TimeWindow(days = (1..7).toSet(), startMinute = 18 * 60, endMinute = 22 * 60),
-                ) { w -> update { it.copy(unlockWindow = w) } }
-            }
-
-            SectionCard("Breaks", "Pause blocking for a while without ending the session. No tag needed.", icon = Icons.Filled.PlayArrow) {
-                SwitchRow("Allow breaks", null, draft.breakAllowanceMinutes > 0) { on ->
-                    update { it.copy(breakAllowanceMinutes = if (on) 15 else 0) }
+            if (!locked) {
+                SectionCard("How it unlocks", "What it takes to end a session early.", icon = ImageVector.vectorResource(R.drawable.ic_key)) {
+                    UnlockMethodPicker(draft.unlockMethod) { m -> update { it.copy(unlockMethod = m) } }
+                    KeysEditor(draft, nav)
                 }
-                if (draft.breakAllowanceMinutes > 0) {
-                    Text("Break time per session", style = MaterialTheme.typography.bodyMedium)
-                    ChoiceChips(listOf(5, 10, 15, 20, 30).map { it to Fmt.minutes(it) }, draft.breakAllowanceMinutes) { m ->
-                        update { it.copy(breakAllowanceMinutes = m) }
-                    }
-                    SwitchRow("Split into several breaks", "Unused break time can be used later in the session", draft.allowMultipleBreaks) { on ->
-                        update { it.copy(allowMultipleBreaks = on) }
-                    }
-                }
-            }
 
-            SectionCard(
-                "Temporary opens",
-                "Let yourself open a blocked app briefly a few times per session — e.g. 3 × 5 minutes.",
-                icon = Icons.Filled.Refresh,
-            ) {
-                ChoiceChips(listOf(0 to "Off", 1 to "1×", 2 to "2×", 3 to "3×", 5 to "5×"), draft.tempOpenCount) { n ->
-                    update { it.copy(tempOpenCount = n) }
-                }
-                if (draft.tempOpenCount > 0) {
-                    ChoiceChips(listOf(1, 3, 5, 10, 15).map { it to Fmt.minutes(it) }, draft.tempOpenMinutes) { m ->
-                        update { it.copy(tempOpenMinutes = m) }
-                    }
-                }
-            }
-
-            SectionCard("Strict mode", icon = Icons.Filled.Warning) {
-                SwitchRow(
-                    "Strict mode",
-                    "While this profile is on, TapLock blocks the Settings screens that could switch it off or uninstall it. Emergency unblocks still work.",
-                    draft.strictMode,
-                ) { on -> update { it.copy(strictMode = on) } }
-            }
-
-            val problems = Engine.validate(draft)
-            if (problems.isNotEmpty() && (draft.name.isNotBlank() || !isNew)) {
-                Text(
-                    problems.joinToString("\n") { "• $it" },
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-
-            if (!isNew) {
-                OutlinedButton(
-                    onClick = { confirmDelete = true },
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.fillMaxWidth(),
+                SectionCard(
+                    "Timer",
+                    "Preselected when you start this profile. Sessions end by themselves when it runs out.",
+                    icon = ImageVector.vectorResource(R.drawable.ic_timer),
                 ) {
-                    Icon(Icons.Filled.Delete, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Delete profile")
+                    ChoiceChips(
+                        listOf<Pair<Int?, String>>(null to "None") + listOf(15, 30, 60, 120, 240, 480).map { it to Fmt.minutes(it) },
+                        draft.defaultTimerMinutes,
+                    ) { m -> update { it.copy(defaultTimerMinutes = m) } }
+                }
+
+                SectionCard("Schedule", "Turns this profile on automatically during these hours.", icon = Icons.Filled.DateRange) {
+                    WindowEditor("Turn on automatically", draft.schedule, TimeWindow()) { w ->
+                        update { it.copy(schedule = w) }
+                    }
+                }
+
+                SectionCard(
+                    "Unlock window",
+                    "Optional: your NFC tag, QR code or Stop button only work during these hours. Outside them, the block holds.",
+                    icon = Icons.Filled.DateRange,
+                ) {
+                    WindowEditor(
+                        "Limit when unlocking works",
+                        draft.unlockWindow,
+                        TimeWindow(days = (1..7).toSet(), startMinute = 18 * 60, endMinute = 22 * 60),
+                    ) { w -> update { it.copy(unlockWindow = w) } }
+                }
+
+                SectionCard("Breaks", "Pause blocking for a while without ending the session. No tag needed.", icon = Icons.Filled.PlayArrow) {
+                    SwitchRow("Allow breaks", null, draft.breakAllowanceMinutes > 0) { on ->
+                        update { it.copy(breakAllowanceMinutes = if (on) 15 else 0) }
+                    }
+                    if (draft.breakAllowanceMinutes > 0) {
+                        Text("Break time per session", style = MaterialTheme.typography.bodyMedium)
+                        ChoiceChips(listOf(5, 10, 15, 20, 30).map { it to Fmt.minutes(it) }, draft.breakAllowanceMinutes) { m ->
+                            update { it.copy(breakAllowanceMinutes = m) }
+                        }
+                        SwitchRow("Split into several breaks", "Unused break time can be used later in the session", draft.allowMultipleBreaks) { on ->
+                            update { it.copy(allowMultipleBreaks = on) }
+                        }
+                    }
+                }
+
+                SectionCard(
+                    "Temporary opens",
+                    "Let yourself open a blocked app briefly a few times per session — e.g. 3 × 5 minutes.",
+                    icon = Icons.Filled.Refresh,
+                ) {
+                    ChoiceChips(listOf(0 to "Off", 1 to "1×", 2 to "2×", 3 to "3×", 5 to "5×"), draft.tempOpenCount) { n ->
+                        update { it.copy(tempOpenCount = n) }
+                    }
+                    if (draft.tempOpenCount > 0) {
+                        ChoiceChips(listOf(1, 3, 5, 10, 15).map { it to Fmt.minutes(it) }, draft.tempOpenMinutes) { m ->
+                            update { it.copy(tempOpenMinutes = m) }
+                        }
+                    }
+                }
+
+                SectionCard("Strict mode", icon = Icons.Filled.Warning) {
+                    SwitchRow(
+                        "Strict mode",
+                        "While this profile is on, TapLock blocks the Settings screens that could switch it off or uninstall it. Emergency unblocks still work.",
+                        draft.strictMode,
+                    ) { on -> update { it.copy(strictMode = on) } }
+                }
+
+                val problems = Engine.validate(draft)
+                if (problems.isNotEmpty() && (draft.name.isNotBlank() || !isNew)) {
+                    Text(
+                        problems.joinToString("\n") { "• $it" },
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+
+                if (!isNew) {
+                    OutlinedButton(
+                        onClick = { confirmDelete = true },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Filled.Delete, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Delete profile")
+                    }
                 }
             }
             Spacer(Modifier.height(32.dp))
@@ -243,6 +259,30 @@ fun ProfileEditScreen(nav: Nav, isNew: Boolean) {
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
+    }
+}
+
+@Composable
+private fun LockedNotice(name: String) {
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(
+                Icons.Filled.Lock,
+                size = 36.dp,
+                container = MaterialTheme.colorScheme.secondary,
+                tint = MaterialTheme.colorScheme.onSecondary,
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(
+                "$name is on, so you can only add apps and websites to block. Removing them or changing " +
+                    "anything else has to wait until it's off.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        }
     }
 }
 
@@ -335,7 +375,7 @@ private fun KeysEditor(draft: Profile, nav: Nav) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DomainEditor(domains: List<String>, onChange: (List<String>) -> Unit) {
+private fun DomainEditor(domains: List<String>, fixed: Set<String> = emptySet(), onChange: (List<String>) -> Unit) {
     var input by remember { mutableStateOf("") }
     fun add() {
         val d = Engine.normalizeDomain(input)
@@ -368,11 +408,16 @@ private fun DomainEditor(domains: List<String>, onChange: (List<String>) -> Unit
     if (domains.isNotEmpty()) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             domains.forEach { d ->
+                val removable = d !in fixed
                 InputChip(
                     selected = false,
-                    onClick = { onChange(domains - d) },
+                    onClick = { if (removable) onChange(domains - d) },
                     label = { Text(d) },
-                    trailingIcon = { Icon(Icons.Filled.Close, contentDescription = "Remove", Modifier.size(18.dp)) },
+                    trailingIcon = if (removable) {
+                        { Icon(Icons.Filled.Close, contentDescription = "Remove $d", Modifier.size(18.dp)) }
+                    } else {
+                        { Icon(Icons.Filled.Lock, contentDescription = "Locked while on", Modifier.size(16.dp)) }
+                    },
                 )
             }
         }

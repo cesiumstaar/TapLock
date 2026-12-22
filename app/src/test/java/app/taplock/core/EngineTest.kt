@@ -236,6 +236,33 @@ class EngineTest {
     }
 
     @Test
+    fun lockedProfilesOnlyAcceptMoreBlocks() {
+        val p = profile { copy(domains = listOf("reddit.com")) }
+        val d = Engine.startSession(data(p), "p1", at(21, 9), zone, StartSource.MANUAL, null).data
+        val t = at(21, 9, 5)
+
+        // Adding an app and a website (and renaming) is fine, and the session keeps running.
+        val added = Engine.saveProfile(d, p.copy(name = "Deep work", apps = p.apps + "com.x", domains = p.domains + "https://www.YouTube.com/"), t, zone)
+        assertTrue(added.message, added.ok)
+        assertEquals(setOf("com.instagram.android", "com.zhiliaoapp.musically", "com.x"), added.data.profile("p1")!!.apps)
+        assertEquals(listOf("reddit.com", "youtube.com"), added.data.profile("p1")!!.domains)
+        assertEquals(1, added.data.sessions.size)
+
+        // Removing anything, or loosening any other setting, is refused.
+        assertFalse(Engine.saveProfile(d, p.copy(apps = setOf("com.instagram.android")), t, zone).ok)
+        assertFalse(Engine.saveProfile(d, p.copy(domains = emptyList()), t, zone).ok)
+        assertFalse(Engine.saveProfile(d, p.copy(unlockMethod = UnlockMethod.MANUAL), t, zone).ok)
+        assertFalse(Engine.saveProfile(d, p.copy(keys = p.keys + UnlockKey("k9", "New", KeyType.QR, "x")), t, zone).ok)
+        assertFalse(Engine.saveProfile(d, p.copy(unlockWindow = null, breakAllowanceMinutes = 30), t, zone).ok)
+
+        // In allow mode the list is what stays usable, so only removals are additions to the block.
+        val allow = profile { copy(allowMode = true) }
+        val d2 = Engine.startSession(data(allow), "p1", at(21, 9), zone, StartSource.MANUAL, null).data
+        assertTrue(Engine.saveProfile(d2, allow.copy(apps = setOf("com.instagram.android")), t, zone).ok)
+        assertFalse(Engine.saveProfile(d2, allow.copy(apps = allow.apps + "com.x"), t, zone).ok)
+    }
+
+    @Test
     fun randomNfcIdsAreRejected() {
         assertTrue(Engine.isRandomNfcUid("0803BB5E")) // bank/transit card style random ID
         assertFalse(Engine.isRandomNfcUid("04A1B2C3D4E580")) // NTAG 7-byte UID

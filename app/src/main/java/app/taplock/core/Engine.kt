@@ -342,13 +342,43 @@ object Engine {
         return problems
     }
 
+    /** True while [profileId] is on: edits may then only add things to block. */
+    fun editLocked(data: AppData, profileId: String): Boolean = data.session(profileId) != null
+
     /**
-     * Saves a new or edited profile. Profiles with a running session are locked.
-     * If the schedule window is already open, the schedule begins with the next window
-     * (so saving doesn't lock you out by surprise).
+     * Why [edited] can't be saved over [saved] while the profile is on, or null if it only
+     * adds blocks: more apps / websites (in allow mode, fewer allowed apps) and a new name.
+     */
+    fun lockedEditProblem(saved: Profile, edited: Profile): String? {
+        val domains = edited.domains.mapNotNull { normalizeDomain(it) }.distinct()
+        val onlyBlocksChanged = saved.copy(name = edited.name, apps = edited.apps, domains = domains) ==
+            edited.copy(domains = domains, scheduleSuppressedUntil = saved.scheduleSuppressedUntil, createdAt = saved.createdAt)
+        val stricterApps = if (saved.allowMode) saved.apps.containsAll(edited.apps) else edited.apps.containsAll(saved.apps)
+        return when {
+            edited.name.isBlank() -> "Give the profile a name"
+            !onlyBlocksChanged || !stricterApps || !domains.containsAll(saved.domains) ->
+                "${saved.name} is on, so you can only add apps and websites to it"
+            else -> null
+        }
+    }
+
+    /**
+     * Saves a new or edited profile. While a profile is on, only additions are accepted
+     * (see [lockedEditProblem]). If the schedule window is already open, the schedule begins
+     * with the next window (so saving doesn't lock you out by surprise).
      */
     fun saveProfile(data: AppData, profile: Profile, now: Long, zone: ZoneId): Outcome {
-        if (data.session(profile.id) != null) return Outcome(data, false, "${profile.name} is on and can't be edited")
+        val saved = data.profile(profile.id)
+        if (saved != null && editLocked(data, profile.id)) {
+            lockedEditProblem(saved, profile)?.let { return Outcome(data, false, it) }
+            val added = saved.copy(
+                name = profile.name.trim(),
+                apps = profile.apps,
+                domains = profile.domains.mapNotNull { normalizeDomain(it) }.distinct(),
+            )
+            val profiles = data.profiles.map { if (it.id == profile.id) added else it }
+            return Outcome(data.copy(profiles = profiles), true, "Saved · ${added.name} stays on")
+        }
         validate(profile).firstOrNull()?.let { return Outcome(data, false, it) }
         val schedule = profile.schedule
         val suppressed = if (schedule != null && TimeWindows.contains(schedule, now, zone))
